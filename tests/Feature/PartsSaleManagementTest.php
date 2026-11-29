@@ -351,3 +351,67 @@ test('a confirmed edit cannot be replayed to refund or restock twice', function 
     expect(($this->stockQuantity)())->toBe(9.0)->and(($this->ledgerBalance)('SPARE'))->toBe(100.0)
         ->and((float) $sale->payments()->sum('refunded_amount'))->toBe(100.0);
 });
+
+test('parts sales list shows popup payment with date selector only for active unpaid or partially paid bills', function () {
+    $customer = Customer::create(['name' => 'Parts Due Customer', 'phone' => '0778009020', 'active' => true]);
+    $unpaid = ($this->makeSale)(); // Walk-in Unpaid (due 200)
+    $partial = ($this->makeSale)(['customer_mode' => 'existing', 'customer_id' => $customer->id, 'paid_amount' => 50, 'payment_method' => 'Cash']); // Partially Paid (due 150)
+    $paid = ($this->makeSale)(['paid_amount' => 200, 'payment_method' => 'Cash']); // Paid (due 0)
+    $cancelled = ($this->makeSale)();
+    $this->delete(route('sales.invoices.cancel', $cancelled), ['reason' => 'Cancelled sale'])->assertSessionHasNoErrors();
+
+    $this->get(route('sales.parts.index'))
+        ->assertOk()
+        ->assertSee('id="due-payment-dialog"', false)
+        ->assertSee('name="paid_at" value="'.today()->toDateString().'"', false)
+        ->assertSee('data-invoice-id="'.$unpaid->id.'"', false)
+        ->assertSee('data-invoice-id="'.$partial->id.'"', false)
+        ->assertDontSee('data-invoice-id="'.$paid->id.'"', false)
+        ->assertDontSee('data-invoice-id="'.$cancelled->id.'"', false);
+
+    // Paying the partially paid bill using a selected date updates status, balances, and transaction date
+    $selectedDate = today()->subDays(2)->toDateString();
+    $this->from(route('sales.parts.index'))
+        ->post(route('customers.dues.payment', $partial), [
+            'paid_at' => $selectedDate,
+            'payments' => [['method' => 'Cash', 'amount' => 150, 'account_id' => Account::systemAccount('main')->id]],
+        ])
+        ->assertRedirect(route('sales.parts.index'))
+        ->assertSessionHasNoErrors();
+
+    $partial->refresh();
+    $latestReceipt = $partial->payments()->latest('id')->firstOrFail();
+    expect($partial->status)->toBe('Paid')
+        ->and((float) $partial->paid_amount)->toBe(200.0)
+        ->and((float) $partial->due_amount)->toBe(0.0)
+        ->and($latestReceipt->paid_at->toDateString())->toBe($selectedDate)
+        ->and(AccountTransaction::where('reference_id', $latestReceipt->id)->firstOrFail()->transaction_date->toDateString())->toBe($selectedDate);
+
+    // Paying the walk-in unpaid bill partially makes it Partially Paid, keeping the Pay button active
+    $this->from(route('sales.parts.index'))
+        ->post(route('customers.dues.payment', $unpaid), [
+            'paid_at' => today()->toDateString(),
+            'payments' => [['method' => 'Cash', 'amount' => 80, 'account_id' => Account::systemAccount('main')->id]],
+        ])
+        ->assertRedirect(route('sales.parts.index'))
+        ->assertSessionHasNoErrors();
+
+    expect($unpaid->fresh()->status)->toBe('Partially Paid')
+        ->and((float) $unpaid->fresh()->due_amount)->toBe(120.0);
+
+    $this->get(route('sales.parts.index'))
+        ->assertOk()
+        ->assertSee('data-invoice-id="'.$unpaid->id.'"', false)
+        ->assertDontSee('data-invoice-id="'.$partial->id.'"', false);
+
+    // Deleted parts sales do not show Pay and cannot receive due payments
+    $deleted = ($this->makeSale)();
+    $this->delete(route('sales.parts.destroy', $deleted), ['reason' => 'Delete unpaid sale'])->assertSessionHasNoErrors();
+    $this->get(route('sales.parts.index', ['status' => 'Deleted']))
+        ->assertOk()
+        ->assertDontSee('data-invoice-id="'.$deleted->id.'"', false);
+    $this->post(route('customers.dues.payment', $deleted), [
+        'paid_at' => today()->toDateString(),
+        'payments' => [['method' => 'Cash', 'amount' => 50, 'account_id' => Account::systemAccount('main')->id]],
+    ])->assertSessionHasErrors('amount');
+});

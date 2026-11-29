@@ -297,7 +297,7 @@ class CustomerBikeController extends Controller
         $rows = $settlement->rows($request->all());
         DB::transaction(function () use ($rows, $invoice, $settlement, $paidAt) {
             $invoice = Invoice::lockForUpdate()->findOrFail($invoice->id);
-            if (! $rows || $invoice->status === 'Cancelled' || (float) $invoice->due_amount <= 0) {
+            if (! $rows || $invoice->status === 'Cancelled' || $invoice->parts_deleted_at || $invoice->invoice_type === 'Quotation' || (float) $invoice->due_amount <= 0) {
                 throw ValidationException::withMessages(['amount' => 'Select an invoice with an outstanding due and enter a payment.']);
             }
             $nonCashRows = array_values(array_filter($rows, fn ($row) => $row['method'] !== 'Cash'));

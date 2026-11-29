@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Account;
 use App\Models\AccountTransaction;
 use App\Models\AuditLog;
 use App\Models\Customer;
@@ -28,7 +29,9 @@ class PartsSaleController extends Controller
             ->when($filters['to'] ?? null, fn ($q, $date) => $q->whereDate('created_at', '<=', $date))
             ->latest()->paginate(20)->withQueryString();
 
-        return view('sales.parts-list', compact('sales'));
+        $accounts = Account::where('active', true)->get();
+
+        return view('sales.parts-list', compact('sales', 'accounts'));
     }
 
     public function edit(Invoice $invoice)
