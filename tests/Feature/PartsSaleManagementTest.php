@@ -364,10 +364,18 @@ test('parts sales list shows popup payment with date selector only for active un
         ->assertOk()
         ->assertSee('id="due-payment-dialog"', false)
         ->assertSee('name="paid_at" value="'.today()->toDateString().'"', false)
+        ->assertSee('href="'.route('customers.show', $customer).'"', false)
         ->assertSee('data-invoice-id="'.$unpaid->id.'"', false)
         ->assertSee('data-invoice-id="'.$partial->id.'"', false)
         ->assertDontSee('data-invoice-id="'.$paid->id.'"', false)
         ->assertDontSee('data-invoice-id="'.$cancelled->id.'"', false);
+
+    // Walk-in dummy customer name is also treated as non-clickable walk-in
+    $walkInRecord = Customer::create(['name' => 'Walk-in Customer', 'phone' => '0778009099', 'active' => true]);
+    ($this->makeSale)(['customer_mode' => 'existing', 'customer_id' => $walkInRecord->id]);
+    $this->get(route('sales.parts.index'))
+        ->assertOk()
+        ->assertDontSee('href="'.route('customers.show', $walkInRecord).'"', false);
 
     // Paying the partially paid bill using a selected date updates status, balances, and transaction date
     $selectedDate = today()->subDays(2)->toDateString();
