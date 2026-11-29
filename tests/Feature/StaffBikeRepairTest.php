@@ -30,8 +30,8 @@ function staffRepairTestJob(Technician $owner, float $amount = 3000, bool $quick
         return JobCard::latest('id')->firstOrFail();
     }
     $customer = Customer::create(['name' => $owner->name, 'phone' => Str::random(12)]);
-    $bike = $customer->bikes()->create(['number' => 'STAFF-'.Str::upper(Str::random(5)), 'model' => 'Staff Scooter', 'is_technician_bike' => true, 'technician_id' => $owner->id]);
-    $intake = BikeIntake::create(['intake_number' => 'IN-'.Str::random(8), 'bike_id' => $bike->id, 'complaint' => 'Staff engine repair', 'created_by' => auth()->id()]);
+    $bike = $customer->bikes()->create(['number' => 'STAFF-' . Str::upper(Str::random(5)), 'model' => 'Staff Scooter', 'is_technician_bike' => true, 'technician_id' => $owner->id]);
+    $intake = BikeIntake::create(['intake_number' => 'IN-' . Str::random(8), 'bike_id' => $bike->id, 'complaint' => 'Staff engine repair', 'created_by' => auth()->id()]);
     test()->post(route('jobs.store'), ['bike_intake_id' => $intake->id, 'main_technician_id' => test()->worker->id, 'priority' => 'Normal'])->assertSessionHasNoErrors();
     $job = JobCard::latest('id')->firstOrFail();
     $job->update(['service_total' => $amount]);
@@ -76,8 +76,11 @@ test('full recovery can be changed in the salary payment popup and settles witho
         ->assertJsonPath('editable', true)->assertJsonPath('rows.0.job_number', $job->number)
         ->assertJsonPath('rows.0.remaining_balance', 3000)->assertJsonPath('rows.0.amount', 3000);
     $this->post(route('technicians.salaries.finalize', $sheet), [
-        'repair_selection_reviewed' => 1, 'bike_installments' => [$plan->id => 1250],
-        'amount' => 48750, 'payment_method' => 'Cash', 'account_id' => Account::systemAccount('main')->id,
+        'repair_selection_reviewed' => 1,
+        'bike_installments' => [$plan->id => 1250],
+        'amount' => 48750,
+        'payment_method' => 'Cash',
+        'account_id' => Account::systemAccount('main')->id,
     ])->assertSessionHasNoErrors();
     expect((float) $sheet->fresh()->net_payable)->toBe(48750.0)->and($sheet->fresh()->status)->toBe('Paid')
         ->and((float) $job->fresh()->invoice->due_amount)->toBe(1750.0)->and((float) $plan->fresh()->deducted_amount)->toBe(1250.0)
@@ -92,9 +95,12 @@ test('quick staff repairs without a registered bike support upfront payment and 
     expect($job->bike?->id)->toBeNull()->and($job->repair_staff->id)->toBe($this->owner->id);
     $this->get(route('jobs.show', $job))->assertOk()->assertSeeText('Repair payment method');
     $this->post(route('jobs.invoice', $job), [
-        'staff_repair_payment' => 'salary', 'repair_deduction_type' => 'Monthly installment',
-        'repair_installment_amount' => 500, 'repair_start_month' => '2026-10',
-        'paid_amount' => 300, 'payment_method' => 'Cash',
+        'staff_repair_payment' => 'salary',
+        'repair_deduction_type' => 'Monthly installment',
+        'repair_installment_amount' => 500,
+        'repair_start_month' => '2026-10',
+        'paid_amount' => 300,
+        'payment_method' => 'Cash',
     ])->assertSessionHasNoErrors();
     $plan = TechnicianBikeDeduction::sole();
     expect($plan->bike_id)->toBeNull()->and((float) $plan->total_amount)->toBe(2700.0)->and($plan->installments)->toBe(6);
@@ -111,7 +117,7 @@ test('each repair amount is selectable and finalized salary payments do not dedu
     expect((float) $first->fresh()->deducted_amount)->toBe(0.0)->and((float) $second->fresh()->deducted_amount)->toBe(900.0)
         ->and((float) $sheet->fresh()->net_payable)->toBe(49100.0);
     $this->getJson(route('technicians.salaries.repair-deductions', $sheet))->assertOk()->assertJsonPath('editable', false);
-    $this->get(route('technicians.salaries'))->assertOk()->assertSeeText('Reopen to change deductions');
+    $this->get(route('technicians.salaries', ['month' => '2026-10']))->assertOk()->assertSeeText('Reopen to change deductions');
     $payload = ['amount' => 1000, 'payment_method' => 'Cash', 'account_id' => Account::systemAccount('main')->id];
     $this->post(route('technicians.salaries.pay', $sheet), $payload + ['bike_installments' => [$second->id => 100]])->assertSessionHasErrors('bike_installments');
     $this->post(route('technicians.salaries.pay', $sheet), $payload)->assertSessionHasNoErrors();
@@ -170,7 +176,8 @@ test('repair balance limits block draft saves and finalization without changing 
     expect(TechnicianSalarySheet::count())->toBe(0);
     $sheet = staffRepairTestDraft($this->owner, amounts: [$plan->id => 2000]);
     $this->post(route('technicians.salaries.finalize', $sheet), [
-        'bike_installments' => [$plan->id => 5000], 'amount' => 0,
+        'bike_installments' => [$plan->id => 5000],
+        'amount' => 0,
     ])->assertSessionHasErrors('bike_installments');
     expect($sheet->fresh()->status)->toBe('Draft')
         ->and((float) $sheet->fresh()->own_bike_deduction)->toBe(2000.0)

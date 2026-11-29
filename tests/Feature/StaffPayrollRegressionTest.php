@@ -229,3 +229,63 @@ it('requires recalculation when an advance is added after saving a draft', funct
     $this->post(route('technicians.salaries.finalize', $sheet))->assertSessionHasErrors('month');
     expect($sheet->fresh()->status)->toBe('Draft')->and(TechnicianAdvance::first()->status)->toBe('Pending Deduction');
 });
+
+it('filters salary payments defaulting to this month and supports custom cutoff date ranges', function () {
+    \Carbon\Carbon::setTestNow('2026-11-29 12:00:00');
+    \App\Models\SalaryCycleSetting::current()->update([
+        'salary_cycle_mode' => 'custom_cutoff',
+        'custom_cutoff_enabled' => true,
+        'cycle_start_rule' => 'previous_month_balance_day',
+        'cycle_end_day' => 30,
+        'carry_missing_days' => true,
+    ]);
+
+    try {
+        $other = Technician::create([
+            'name' => 'Other Staff Member', 'phone' => '0701112299', 'active' => true,
+            'salary_type' => 'Monthly', 'basic_salary' => 30000, 'daily_salary' => 1000,
+        ]);
+
+        // October paysheet (30 Sep to 30 Oct 2026) and November paysheet (31 Oct to 29 Nov 2026)
+        $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-10'])->assertSessionHasNoErrors();
+        $octSheet = TechnicianSalarySheet::where('technician_id', $this->staff->id)->latest('id')->firstOrFail();
+
+        $this->post(route('technicians.salaries.store'), ['technician_id' => $other->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
+        $novSheet = TechnicianSalarySheet::where('technician_id', $other->id)->latest('id')->firstOrFail();
+
+        // Default page selects this month (2026-11) and sets default custom date cycle to 2026-10-30 .. 2026-11-29
+        $this->get(route('technicians.salaries'))
+            ->assertOk()
+            ->assertSee($novSheet->number)
+            ->assertDontSee($octSheet->number)
+            ->assertSeeText('November 2026 (2026/10/30 to 2026/11/29)')
+            ->assertViewHas('salaryFilters', fn ($f) => $f['period'] === 'month' && $f['month'] === '2026-11' && $f['from'] === '2026-10-30' && $f['to'] === '2026-11-29')
+            ->assertViewHas('stats', fn ($stats) => (float) $stats['payable'] === (float) $novSheet->net_payable);
+
+        // Switching to October month shows October sheet only
+        $this->get(route('technicians.salaries', ['period' => 'month', 'month' => '2026-10']))
+            ->assertOk()
+            ->assertSee($octSheet->number)
+            ->assertDontSee($novSheet->number)
+            ->assertViewHas('stats', fn ($stats) => (float) $stats['payable'] === (float) $octSheet->net_payable);
+
+        // Custom date range 2026-10-30 to 2026-11-29 includes November sheet (31 Oct..29 Nov) and excludes October (30 Sep..30 Oct)
+        $this->get(route('technicians.salaries', ['period' => 'custom', 'from' => '2026-10-30', 'to' => '2026-11-29']))
+            ->assertOk()
+            ->assertSee($novSheet->number)
+            ->assertDontSee($octSheet->number);
+
+        // All Months filter shows both, and status/search/technician narrow it further
+        $this->get(route('technicians.salaries', ['period' => 'all']))
+            ->assertOk()
+            ->assertSee($novSheet->number)
+            ->assertSee($octSheet->number);
+
+        $this->get(route('technicians.salaries', ['period' => 'all', 'q' => $octSheet->number]))
+            ->assertOk()
+            ->assertSee($octSheet->number)
+            ->assertDontSee($novSheet->number);
+    } finally {
+        \Carbon\Carbon::setTestNow();
+    }
+});

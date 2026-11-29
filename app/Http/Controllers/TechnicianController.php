@@ -590,20 +590,90 @@ class TechnicianController extends Controller
         return $this->attendanceStore($request, $calculator);
     }
 
-    public function salaries(Request $request)
+    public function salaries(Request $request, SalaryCycleService $salaryCycle)
     {
-        $sheets = TechnicianSalarySheet::with(['technician', 'additions', 'paymentDeductions'])->when($request->technician, fn (Builder $q, $id) => $q->where('technician_id', $id))->latest('period_start')->paginate(15)->withQueryString();
-        $month = TechnicianSalarySheet::whereBetween('period_end', [today()->startOfMonth()->toDateString(), today()->endOfMonth()->toDateString()])
-            ->when($request->technician, fn (Builder $q, $id) => $q->where('technician_id', $id));
+        $filters = $request->validate([
+            'period' => ['nullable', Rule::in(['month', 'custom', 'all'])],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), 'after_or_equal:from')],
+            'technician' => ['nullable', 'integer', 'exists:technicians,id'],
+            'status' => ['nullable', Rule::in(['Draft', 'Finalized', 'Partially Paid', 'Paid', 'Cancelled'])],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
 
-        return view('technicians.salaries', ['sheets' => $sheets, 'technicians' => $this->technicians(), 'accounts' => Account::where('active', true)->get(), 'stats' => [
-            'payable' => (clone $month)->sum('net_payable'),
-            'paid' => (clone $month)->sum('paid_amount'),
-            'balance' => (clone $month)->sum('balance_amount'),
-            'employee_epf' => (clone $month)->sum('epf_employee'),
-            'company' => (clone $month)->sum(DB::raw('epf_company+etf_company')),
-            'overpaid' => (clone $month)->sum('overpaid_amount'),
-        ]]);
+        $periodMode = $filters['period'] ?? (($request->filled('from') || $request->filled('to')) ? 'custom' : 'month');
+        $selectedMonth = $filters['month'] ?? now()->format('Y-m');
+        $defaultPeriod = $salaryCycle->getSalaryPeriod($selectedMonth.'-01');
+        $isCustomCycle = ($defaultPeriod['salary_cycle_mode'] ?? 'normal_calendar') !== 'normal_calendar';
+        $defaultFrom = $isCustomCycle
+            ? Carbon::parse($defaultPeriod['salary_period_start'])->subDay()->toDateString()
+            : $defaultPeriod['salary_period_start'];
+        $defaultTo = $defaultPeriod['salary_period_end'];
+
+        $from = $periodMode === 'custom' ? ($filters['from'] ?? $defaultFrom) : null;
+        $to = $periodMode === 'custom' ? ($filters['to'] ?? $defaultTo) : null;
+
+        $baseQuery = TechnicianSalarySheet::query()
+            ->when($filters['technician'] ?? null, fn (Builder $q, $id) => $q->where('technician_id', $id))
+            ->when($filters['status'] ?? null, fn (Builder $q, $status) => $q->where('status', $status))
+            ->when(trim((string) ($filters['q'] ?? '')), function (Builder $q, $term) {
+                $q->where(fn (Builder $inner) => $inner
+                    ->where('number', 'like', "%{$term}%")
+                    ->orWhereHas('technician', fn (Builder $tech) => $tech->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%")));
+            });
+
+        if ($periodMode === 'month') {
+            $monthStart = Carbon::parse($selectedMonth.'-01')->startOfMonth()->toDateString();
+            $monthEnd = Carbon::parse($selectedMonth.'-01')->endOfMonth()->toDateString();
+            $baseQuery->where(function (Builder $q) use ($monthStart, $monthEnd) {
+                $q->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(calculation_snapshot, '$.salary_cycle.salary_month')) = ?", [$monthStart])
+                    ->orWhere(function (Builder $fallback) use ($monthStart, $monthEnd) {
+                        $fallback->whereRaw("JSON_EXTRACT(calculation_snapshot, '$.salary_cycle.salary_month') IS NULL")
+                            ->whereBetween('period_end', [$monthStart, $monthEnd]);
+                    });
+            });
+        } elseif ($periodMode === 'custom') {
+            $baseQuery->when($from, fn (Builder $q, $date) => $q->whereDate('period_start', '>=', $date))
+                ->when($to, fn (Builder $q, $date) => $q->whereDate('period_end', '<=', $date));
+        }
+
+        $sheets = (clone $baseQuery)
+            ->with(['technician', 'additions', 'paymentDeductions'])
+            ->latest('period_start')
+            ->latest('id')
+            ->paginate(15)
+            ->withQueryString();
+
+        $activePeriodLabel = match ($periodMode) {
+            'custom' => trim(($from ? Carbon::parse($from)->format('Y/m/d') : 'Start').' to '.($to ? Carbon::parse($to)->format('Y/m/d') : 'End')),
+            'all' => 'All Months',
+            default => Carbon::parse($selectedMonth.'-01')->format('F Y').' ('.Carbon::parse($defaultFrom)->format('Y/m/d').' to '.Carbon::parse($defaultTo)->format('Y/m/d').')',
+        };
+
+        return view('technicians.salaries', [
+            'sheets' => $sheets,
+            'technicians' => $this->technicians(),
+            'accounts' => Account::where('active', true)->get(),
+            'salaryFilters' => [
+                'period' => $periodMode,
+                'month' => $selectedMonth,
+                'from' => $from ?? $defaultFrom,
+                'to' => $to ?? $defaultTo,
+                'technician' => $filters['technician'] ?? '',
+                'status' => $filters['status'] ?? '',
+                'q' => $filters['q'] ?? '',
+                'label' => $activePeriodLabel,
+            ],
+            'stats' => [
+                'payable' => (clone $baseQuery)->sum('net_payable'),
+                'paid' => (clone $baseQuery)->sum('paid_amount'),
+                'balance' => (clone $baseQuery)->sum('balance_amount'),
+                'employee_epf' => (clone $baseQuery)->sum('epf_employee'),
+                'company' => (clone $baseQuery)->sum(DB::raw('epf_company+etf_company')),
+                'overpaid' => (clone $baseQuery)->sum('overpaid_amount'),
+            ],
+        ]);
     }
 
     private function salaryBalanceRules(): array

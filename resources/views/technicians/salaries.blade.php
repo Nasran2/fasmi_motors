@@ -151,6 +151,66 @@
       </div>
     </form>
 
+    {{-- Filter Paysheets --}}
+    <form method="GET" action="{{ route('technicians.salaries') }}" class="panel bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3" x-data="{ period: @js($salaryFilters['period']) }">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-600">Filter Paysheets</h2>
+          <p class="text-xs text-slate-500">Showing: <b class="text-slate-800">{{ $salaryFilters['label'] }}</b> · {{ number_format($sheets->total()) }} paysheets</p>
+        </div>
+        @if(request()->anyFilled(['period', 'month', 'from', 'to', 'technician', 'status', 'q']))
+        <a href="{{ route('technicians.salaries') }}" class="text-xs font-bold text-red-600 hover:underline">Reset to This Month</a>
+        @endif
+      </div>
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+        <label>
+          <span class="label">Period</span>
+          <select name="period" x-model="period" class="field">
+            <option value="month">This / Selected Month</option>
+            <option value="custom">Custom Date Range</option>
+            <option value="all">All Months</option>
+          </select>
+        </label>
+        <label x-show="period === 'month'">
+          <span class="label">Month</span>
+          <input type="month" name="month" value="{{ $salaryFilters['month'] }}" class="field" :disabled="period !== 'month'">
+        </label>
+        <label x-show="period === 'custom'" x-cloak>
+          <span class="label">From Date</span>
+          <input type="date" name="from" value="{{ $salaryFilters['from'] }}" class="field" :disabled="period !== 'custom'">
+        </label>
+        <label x-show="period === 'custom'" x-cloak>
+          <span class="label">To Date</span>
+          <input type="date" name="to" value="{{ $salaryFilters['to'] }}" class="field" :disabled="period !== 'custom'">
+        </label>
+        <label>
+          <span class="label">Technician</span>
+          <select name="technician" class="field">
+            <option value="">All technicians</option>
+            @foreach($technicians as $t)
+            <option value="{{ $t->id }}" @selected((string) $salaryFilters['technician'] === (string) $t->id)>{{ $t->name }}</option>
+            @endforeach
+          </select>
+        </label>
+        <label>
+          <span class="label">Status</span>
+          <select name="status" class="field">
+            <option value="">All statuses</option>
+            @foreach(['Draft', 'Finalized', 'Partially Paid', 'Paid'] as $st)
+            <option value="{{ $st }}" @selected($salaryFilters['status'] === $st)>{{ $st }}</option>
+            @endforeach
+          </select>
+        </label>
+        <div class="flex items-end gap-2">
+          <label class="flex-1">
+            <span class="label">Search</span>
+            <input name="q" value="{{ $salaryFilters['q'] }}" class="field" placeholder="Paysheet # or staff">
+          </label>
+          <button class="btn-secondary shrink-0">Filter</button>
+        </div>
+      </div>
+    </form>
+
     {{-- Paysheets Table List --}}
     <div class="panel p-0 overflow-hidden border border-slate-200 rounded-xl shadow-sm bg-white">
       <div class="overflow-x-auto">
