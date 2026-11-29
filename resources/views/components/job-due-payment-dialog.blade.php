@@ -1,4 +1,4 @@
-@props(['accounts', 'customerMode' => false, 'selectBills' => false])
+@props(['accounts', 'customerMode' => false, 'selectBills' => false, 'defaultCashReceivingAccount' => ''])
 <dialog id="due-payment-dialog" class="m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl" aria-labelledby="due-payment-title">
     <form method="POST" id="due-payment-form" class="p-6" @if($selectBills) x-data="dueBillSelection()" @payment-bills-selected="loadBills($event.detail.bills, $event.detail.hasJob)" @submit="if (!selectedBills().length) $event.preventDefault()" @endif>
         @csrf<x-submission-token/>
@@ -43,7 +43,7 @@
         </div>
         <p class="mt-3 text-xs text-slate-500">Enter the amount received. You can pay part of the outstanding balance.</p>
         @if($customerMode)<p class="mt-2 text-xs text-slate-500">Payments cover the oldest outstanding balances first, including the opening balance.</p>@endif
-        <div class="mt-4"><x-split-payments :accounts="$accounts" :change-total="0" :allow-cash-change="!$customerMode" due-preview /></div>
+        <div class="mt-4"><x-split-payments :accounts="$accounts" :change-total="0" :allow-cash-change="!$customerMode" :default-cash-receiving-account="$defaultCashReceivingAccount" due-preview /></div>
         <details class="mt-4"><summary class="cursor-pointer text-xs font-semibold text-slate-500">Add a note (optional)</summary><label class="mt-2 block"><span class="label">Note</span><textarea name="note" rows="2" maxlength="500" class="field"></textarea></label></details>
         <div class="mt-5 flex justify-end gap-2">
             <button type="button" onclick="document.getElementById('due-payment-dialog').close()" class="btn-secondary">Cancel</button>

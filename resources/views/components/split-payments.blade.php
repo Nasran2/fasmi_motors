@@ -1,4 +1,4 @@
-@props(['accounts', 'purchase' => false, 'partyCheques' => [], 'changeTotal' => null, 'totalFromForm' => false, 'partsTotal' => 0, 'mainAccountChargeTotal' => 0, 'previousBalance' => 0, 'duePreview' => false, 'allowCashChange' => true, 'fundingDateName' => 'payment_date'])
+@props(['accounts', 'purchase' => false, 'partyCheques' => [], 'changeTotal' => null, 'totalFromForm' => false, 'partsTotal' => 0, 'mainAccountChargeTotal' => 0, 'previousBalance' => 0, 'duePreview' => false, 'allowCashChange' => true, 'fundingDateName' => 'payment_date', 'defaultCashReceivingAccount' => ''])
 @php
     $methods = $purchase ? ['Cash','Bank Transfer','Card','Cheque','Party Cheque'] : ['Cash','Card','Bank Transfer','Cheque','QR'];
     $cashAccountId = $accounts->firstWhere('code', App\Models\Account::systemCode($purchase ? 'spare_parts' : 'main'))?->id ?? $accounts->firstWhere('type', 'main')?->id ?? $accounts->first()?->id;
@@ -6,12 +6,13 @@
     $fundingOptions = $purchase ? app(\App\Services\OutgoingFundingService::class)->options() : [];
     $chargeConfig = $purchase ? ['rates' => [], 'accounts' => []] : \App\Support\PaymentMethodCharges::configForUi();
     $initial = collect(old('payments', [['method'=>'Cash','source'=>($purchase ? 'spare_parts' : null),'amount'=>0,'account_id'=>$cashAccountId,'cheque_date'=>'','cheque_number'=>'','bank_name'=>'','party_cheque_id'=>'']]))
-        ->filter(fn ($row) => is_array($row))->map(fn ($row) => $row + ['receiving_account' => ''])->values();
+        ->filter(fn ($row) => is_array($row))->map(fn ($row) => $row + ['receiving_account' => (($row['method'] ?? 'Cash') === 'Cash' ? $defaultCashReceivingAccount : '')])->values();
     $chequeOptions = collect($partyCheques)->map(fn($c)=>['id'=>$c->id,'amount'=>(float)$c->amount])->values();
 @endphp
 <div class="space-y-3 text-slate-800" @if($purchase) data-purchase-funding data-options-url="{{ route('funding.options') }}" data-date-name="{{ $fundingDateName }}" data-funding-date="{{ today()->toDateString() }}" @funding-options-loaded="applyFundingOptions($event.detail.options)" @funding-date-state="fundingState=$event.detail.state" @endif x-data="{
     rows: {{ Illuminate\Support\Js::from($initial) }}, cheques: {{ Illuminate\Support\Js::from($chequeOptions) }},
     fundingOptions: {{ Illuminate\Support\Js::from($fundingOptions) }}, fundingState: 'loading',
+    defaultCashReceivingAccount: @js($defaultCashReceivingAccount),
     chargeConfig: {{ Illuminate\Support\Js::from($chargeConfig) }},
     chargeRate(method) { return Number(this.chargeConfig?.rates?.[method] || 0); },
     chargeAccount(method) { return this.chargeConfig?.accounts?.[method] || 'Bank Account'; },
@@ -52,7 +53,8 @@
         this.invoiceTotal = Math.max(0, Math.round(({{ (float) $partsTotal }} + {{ (float) $mainAccountChargeTotal }} + amount('service_total') + amount('labor_total') + amount('washing_total') + amount('other_total') - amount('discount') + amount('tax')) * 100) / 100) + previous;
     },
     defaultAccount(method) { return ['Cheque','Card','Bank Transfer','QR'].includes(method) ? {{ Illuminate\Support\Js::from($bankAccountId) }} : {{ Illuminate\Support\Js::from($cashAccountId) }}; },
-    add() { this.rows.push({method:'Cash',source:{{ $purchase ? "'spare_parts'" : 'null' }},receiving_account:'',amount:0,account_id:this.defaultAccount('Cash'),cheque_date:'',cheque_number:'',bank_name:'',party_cheque_id:''}); },
+    defaultReceivingAccount(method) { return method === 'Cash' ? this.defaultCashReceivingAccount : ''; },
+    add() { this.rows.push({method:'Cash',source:{{ $purchase ? "'spare_parts'" : 'null' }},receiving_account:this.defaultReceivingAccount('Cash'),amount:0,account_id:this.defaultAccount('Cash'),cheque_date:'',cheque_number:'',bank_name:'',party_cheque_id:''}); },
     total() { return Math.round(this.rows.reduce((n,r)=>n+Number(r.amount||0),0)*100)/100; },
     hold() { return Math.round(this.rows.filter(r=>['Cheque','Party Cheque'].includes(r.method)).reduce((n,r)=>n+Number(r.amount||0),0)*100)/100; },
     nonCash() { return Math.round(this.rows.filter(r=>r.method!=='Cash').reduce((n,r)=>n+Number(r.amount||0),0)*100)/100; },
@@ -63,7 +65,7 @@
         if ($event.detail.reset || $event.detail.paid !== undefined) existingPaid = Number($event.detail.paid) || 0;
         if ($event.detail.reset || $event.detail.hold !== undefined) existingHold = Number($event.detail.hold) || 0;
         if ($event.detail.reset) {
-            rows = [{method:'Cash',source:{{ $purchase ? "'spare_parts'" : 'null' }},receiving_account:'',amount:0,account_id:defaultAccount('Cash'),cheque_date:'',cheque_number:'',bank_name:'',party_cheque_id:''}];
+            rows = [{method:'Cash',source:{{ $purchase ? "'spare_parts'" : 'null' }},receiving_account:defaultReceivingAccount('Cash'),amount:0,account_id:defaultAccount('Cash'),cheque_date:'',cheque_number:'',bank_name:'',party_cheque_id:''}];
         }
     }" @endif>
     <div class="flex items-center justify-between gap-3">
@@ -78,7 +80,7 @@
                 <button type="button" class="font-bold text-red-600 hover:text-red-700" x-show="rows.length>1" @click="rows.splice(index,1); $dispatch('split-payment-change')">Remove</button>
             </div>
             <div class="payment-fields">
-                <label><span class="label">Method</span><select class="field" x-model="row.method" @change="row.account_id=defaultAccount(row.method); row.source=row.method==='Cash' ? 'spare_parts' : 'bank'; row.receiving_account=''" :name="`payments[${index}][method]`">@foreach($methods as $method)<option>{{ $method }}</option>@endforeach</select></label>
+                <label><span class="label">Method</span><select class="field" x-model="row.method" @change="row.account_id=defaultAccount(row.method); row.source=row.method==='Cash' ? 'spare_parts' : 'bank'; row.receiving_account=defaultReceivingAccount(row.method)" :name="`payments[${index}][method]`">@foreach($methods as $method)<option>{{ $method }}</option>@endforeach</select></label>
                 <label><span class="label" @if($changeTotal !== null && $allowCashChange) x-text="row.method === 'Cash' ? 'Cash received' : 'Amount'" @endif>Amount</span><input class="field" type="number" min="0" step=".01" x-model.number="row.amount" :readonly="row.method==='Party Cheque'" :name="`payments[${index}][amount]`" required></label>
                 @if($purchase)
                 <label x-show="row.method !== 'Party Cheque'"><span class="label">Paid from source</span><select class="field" x-model="row.source" :disabled="fundingState!=='ready'" :name="`payments[${index}][source]`" :required="Number(row.amount)>0 && row.method!=='Party Cheque'" @change="row.account_id=$event.target.selectedOptions[0].dataset.account; if (row.source==='bank' && row.method==='Cash') row.method='Bank Transfer'">

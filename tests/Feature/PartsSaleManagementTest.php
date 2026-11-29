@@ -363,6 +363,7 @@ test('parts sales list shows popup payment with date selector only for active un
     $this->get(route('sales.parts.index'))
         ->assertOk()
         ->assertSee('id="due-payment-dialog"', false)
+        ->assertSee("defaultCashReceivingAccount: 'spare_parts_cashier'", false)
         ->assertSee('name="paid_at" value="'.today()->toDateString().'"', false)
         ->assertSee('href="'.route('customers.show', $customer).'"', false)
         ->assertSee('data-invoice-id="'.$unpaid->id.'"', false)
@@ -395,17 +396,22 @@ test('parts sales list shows popup payment with date selector only for active un
         ->and($latestReceipt->paid_at->toDateString())->toBe($selectedDate)
         ->and(AccountTransaction::where('reference_id', $latestReceipt->id)->firstOrFail()->transaction_date->toDateString())->toBe($selectedDate);
 
-    // Paying the walk-in unpaid bill partially makes it Partially Paid, keeping the Pay button active
+    // Paying the walk-in unpaid bill partially makes it Partially Paid (routing Cash via Spare Parts Cash), keeping the Pay button active
     $this->from(route('sales.parts.index'))
         ->post(route('customers.dues.payment', $unpaid), [
             'paid_at' => today()->toDateString(),
-            'payments' => [['method' => 'Cash', 'amount' => 80, 'account_id' => Account::systemAccount('main')->id]],
+            'payments' => [['method' => 'Cash', 'amount' => 80, 'receiving_account' => 'spare_parts_cashier', 'account_id' => Account::systemAccount('main')->id]],
         ])
         ->assertRedirect(route('sales.parts.index'))
         ->assertSessionHasNoErrors();
 
+    $walkInReceipt = $unpaid->payments()->latest('id')->firstOrFail();
+    $walkInTx = AccountTransaction::where('reference_id', $walkInReceipt->id)->firstOrFail();
     expect($unpaid->fresh()->status)->toBe('Partially Paid')
-        ->and((float) $unpaid->fresh()->due_amount)->toBe(120.0);
+        ->and((float) $unpaid->fresh()->due_amount)->toBe(120.0)
+        ->and($walkInReceipt->receiving_account)->toBe('spare_parts_cashier')
+        ->and($walkInTx->account_type)->toBe('spare_parts')
+        ->and($walkInTx->funding_source)->toBe('spare_parts_cashier');
 
     $this->get(route('sales.parts.index'))
         ->assertOk()

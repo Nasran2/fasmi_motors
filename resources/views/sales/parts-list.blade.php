@@ -42,7 +42,7 @@
             <div class="border-t p-4">{{ $sales->links() }}</div>
         </div>
         @if(auth()->user()->canAccess('sales.receive_payments'))
-        <x-job-due-payment-dialog :accounts="$accounts" />
+        <x-job-due-payment-dialog :accounts="$accounts" default-cash-receiving-account="spare_parts_cashier" />
         @endif
     </div>
 </x-layouts::app>
