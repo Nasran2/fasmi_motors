@@ -16,6 +16,9 @@ class SalaryCycleService
     {
         $month = Carbon::parse($salaryMonth)->startOfMonth();
         $mode = $technician->salary_period_mode ?? 'system_default';
+        if ($mode === 'month_end') {
+            return $this->getMonthEndPeriod($month) + ['salary_period_source' => 'staff'];
+        }
         if ($mode === 'normal_calendar') {
             return $this->getNormalCalendarPeriod($month) + ['salary_period_source' => 'staff'];
         }
@@ -28,6 +31,10 @@ class SalaryCycleService
             return $this->getCustomStartPeriod($month, $startDay) + ['salary_period_source' => 'staff'];
         }
         $setting = SalaryCycleSetting::current();
+
+        if ($setting->salary_cycle_mode === 'month_end') {
+            return $this->getMonthEndPeriod($month) + ['salary_period_source' => 'system_default'];
+        }
 
         $period = $setting->isCustomCutoffActive()
             ? $this->getCustomCutoffPeriod($month, $setting)
@@ -50,6 +57,27 @@ class SalaryCycleService
             label: 'Calendar Month Salary',
             excludedDates: collect()
         );
+    }
+
+    public function getMonthEndPeriod(CarbonInterface|string $salaryMonth): array
+    {
+        $month = Carbon::parse($salaryMonth)->startOfMonth();
+        $start = $month->copy()->subDay();
+        $end = $month->copy()->endOfMonth()->startOfDay()->subDay();
+
+        return $this->periodPayload(
+            month: $month, start: $start, end: $end, mode: 'month_end',
+            label: 'Month-End Salary Cycle', excludedDates: collect([$month->copy()->endOfMonth()->toDateString()]),
+        );
+    }
+
+    public function salaryMonthForDate(CarbonInterface|string $date, ?Technician $technician = null): Carbon
+    {
+        $date = Carbon::parse($date)->startOfDay();
+        $month = $date->copy()->startOfMonth();
+        $period = $this->getSalaryPeriod($month, $technician);
+
+        return $date->toDateString() <= $period['salary_period_end'] ? $month : $month->addMonthNoOverflow();
     }
 
     public function getCustomCutoffPeriod(CarbonInterface|string $salaryMonth, ?SalaryCycleSetting $setting = null): array

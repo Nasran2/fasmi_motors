@@ -153,6 +153,7 @@
         <div class="text-right">
             <p class="font-black">{{ $sheet->number }}</p>
             <p class="text-sm text-slate-500">{{ $salaryMonthLabel }}</p>
+            <p class="text-xs text-slate-500">{{ $sheet->period_start->format('d M Y') }} to {{ $sheet->period_end->format('d M Y') }}</p>
         </div>
     </header>
     

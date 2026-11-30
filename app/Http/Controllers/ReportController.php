@@ -23,6 +23,7 @@ use App\Models\Technician;
 use App\Models\TechnicianAttendance;
 use App\Models\TechnicianContribution;
 use App\Models\TechnicianSalarySheet;
+use App\Services\SalaryCycleService;
 use App\Support\CashBook;
 use App\Support\PrintDocument;
 use App\Support\ReportAccounting;
@@ -385,9 +386,23 @@ class ReportController extends Controller
         return $this->render($r, 'technicians', compact('rows', 'stats', 'from', 'to'));
     }
 
-    public function attendance(Request $r)
+    private function payrollDateRange(Request $r): array
     {
         [$from, $to] = $this->dateRange($r);
+        if (in_array($this->activeRange($r), ['this_month', 'last_month'], true)) {
+            $month = $this->activeRange($r) === 'last_month' ? today()->startOfMonth()->subMonthNoOverflow() : today()->startOfMonth();
+            $staff = $r->filled('technician') ? Technician::find($r->technician) : null;
+            $period = app(SalaryCycleService::class)->getSalaryPeriod($month, $staff);
+            $from = Carbon::parse($period['salary_period_start'])->startOfDay();
+            $to = Carbon::parse($period['salary_period_end'])->endOfDay();
+        }
+
+        return [$from, $to];
+    }
+
+    public function attendance(Request $r)
+    {
+        [$from, $to] = $this->payrollDateRange($r);
         $q = TechnicianAttendance::with('technician')->whereBetween('date', [$from->toDateString(), $to->toDateString()])->when($r->technician, fn ($q, $v) => $q->where('technician_id', $v))->when($r->status, fn ($q, $v) => $q->where('status', $v))
             ->when($r->search, fn ($q, $s) => $q->whereHas('technician', fn ($t) => $t->where('name', 'like', "%{$s}%")));
         $present = ['Present', 'Late', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Early Leave', 'Auto Closed', 'Worked on Leave Day'];
@@ -399,7 +414,7 @@ class ReportController extends Controller
 
     public function salary(Request $r)
     {
-        [$from, $to] = $this->dateRange($r);
+        [$from, $to] = $this->payrollDateRange($r);
         $q = TechnicianSalarySheet::with('technician')->where('period_start', '<=', $to->toDateString())->where('period_end', '>=', $from->toDateString())
             ->when($r->technician, fn ($q, $v) => $q->where('technician_id', $v))->when($r->status, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->whereIn('status', ['Finalized', 'Partially Paid', 'Paid']))
             ->when($r->search, fn ($q, $s) => $q->whereHas('technician', fn ($t) => $t->where('name', 'like', "%{$s}%")));

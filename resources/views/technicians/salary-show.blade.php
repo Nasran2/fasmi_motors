@@ -5,6 +5,12 @@
         <div class="flex flex-wrap gap-2"><a class="btn-secondary" href="{{ route('technicians.salaries') }}">Back to salaries</a><a class="btn-primary" target="_blank" href="{{ route('technicians.salaries.slip', $sheet) }}">View / Print Payslip</a></div>
     </div>
     <x-flash />
+    @if($sheet->status === 'Draft')
+        @php $currentPeriod = app(\App\Services\SalaryCycleService::class)->getSalaryPeriod(data_get($sheet->calculation_snapshot, 'salary_cycle.salary_month', $sheet->period_end), $sheet->technician); @endphp
+        @if($sheet->period_start->toDateString() !== $currentPeriod['salary_period_start'] || $sheet->period_end->toDateString() !== $currentPeriod['salary_period_end'])
+            <p class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">The salary period has changed to {{ \Carbon\Carbon::parse($currentPeriod['salary_period_start'])->format('d M Y') }} to {{ \Carbon\Carbon::parse($currentPeriod['salary_period_end'])->format('d M Y') }}. <a class="font-bold underline" href="#refresh-salary-calculation">Recalculate Paysheet</a> to apply these dates and update attendance, earnings and deductions.</p>
+        @endif
+    @endif
     @if($attendanceChanged ?? false)
         <p class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">Attendance changed after this draft was saved. <a class="font-bold underline" href="#refresh-salary-calculation">Refresh draft salary calculation</a> to update its attendance totals, deductions and earnings together.</p>
     @endif
@@ -103,7 +109,7 @@
     @if(in_array($sheet->status, ['Draft', 'Finalized', 'Partially Paid', 'Paid'], true))
     <form method="POST" action="{{ route('technicians.salaries.refresh-attendance', $sheet) }}" id="refresh-salary-calculation" class="panel space-y-3 p-5">
         @csrf<x-submission-token />
-        <h2 class="font-black">Recalculate paysheet</h2><p class="text-sm text-slate-500">Apply current staff working times, salary, OT and contribution rules. Manual amounts and descriptions stay. Finalized sheets keep their applied advances, repair and old-balance recoveries. Recorded payments and dates stay; the remaining balance and payment status update. Recalculation does not pay or refund money.</p>
+        <h2 class="font-black">Recalculate paysheet</h2><p class="text-sm text-slate-500">Apply current staff working times, salary, OT and contribution rules. Drafts also use the current salary period. Manual amounts and descriptions stay. Finalized sheets keep their saved period and applied advances, repair and old-balance recoveries. Recorded payments and dates stay; the remaining balance and payment status update. Recalculation does not pay or refund money.</p>
         <label class="block"><span class="label">Reason for recalculation</span><input name="reason" required minlength="5" maxlength="500" class="field" placeholder="e.g. Apply full basic salary and separate unpaid leave deductions"></label>
         <button class="btn-secondary">Recalculate Paysheet</button>
     </form>

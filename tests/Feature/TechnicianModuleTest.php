@@ -10,6 +10,7 @@ use App\Models\TechnicianAttendance;
 use App\Models\TechnicianDeduction;
 use App\Models\TechnicianSalarySheet;
 use App\Models\User;
+use App\Services\SalaryCalculationService;
 use Illuminate\Http\UploadedFile;
 
 beforeEach(function () {
@@ -246,7 +247,8 @@ it('uses custom salary cycle periods instead of calendar months when enabled', f
         ->assertJsonPath('attendance_salary_amount', 30000);
 });
 
-it('keeps normal salary cycle as a calendar month by default', function () {
+it('keeps an explicitly selected normal salary cycle as a calendar month', function () {
+    SalaryCycleSetting::current()->update(['salary_cycle_mode' => 'normal_calendar']);
     $technician = Technician::create([
         'name' => 'Calendar Technician', 'phone' => '0780000000', 'basic_salary' => 30000,
         'salary_type' => 'Daily', 'daily_salary' => 1000, 'commission_percentage' => 0,
@@ -517,7 +519,7 @@ it('keeps working days calendar-fixed and adjusts present days and leave days fo
         'created_by' => auth()->id(),
     ]);
 
-    $preview1 = app(\App\Services\SalaryCalculationService::class)->generateSalaryPreview($tech->id, '2026-10');
+    $preview1 = app(SalaryCalculationService::class)->generateSalaryPreview($tech->id, '2026-10');
     $calendarWorking = (float) $preview1['attendance_summary']['calendar_working_days'];
     expect((float) $preview1['total_working_days'])->toBe($calendarWorking)
         ->and((float) $preview1['present_days'])->toBe(0.5)
@@ -532,7 +534,7 @@ it('keeps working days calendar-fixed and adjusts present days and leave days fo
         'created_by' => auth()->id(),
     ]);
 
-    $preview2 = app(\App\Services\SalaryCalculationService::class)->generateSalaryPreview($tech->id, '2026-10');
+    $preview2 = app(SalaryCalculationService::class)->generateSalaryPreview($tech->id, '2026-10');
     expect((float) $preview2['total_working_days'])->toBe($calendarWorking)
         ->and((float) $preview2['present_days'])->toBe(1.0)
         ->and((float) $preview2['half_days'])->toBe(2.0);

@@ -1,5 +1,19 @@
 # Salary details, overtime and adjustments
 
+## Month-end salary periods (30 November 2026)
+
+The company default now runs from the previous month's last date through the current month's second-to-last date, inclusive. November 2026 is **31 October–29 November**; December is **30 November–30 December**. February and leap years use their actual month lengths. Exactly one date carries forward each month, with no gaps or duplicate attendance dates.
+
+Migration `2026_11_30_000002_use_month_end_salary_periods` adds the `month_end` cycle, activates it for the company and resets existing staff period overrides to the company default. New profiles inherit it. Explicit calendar/custom staff settings remain available when an exception is needed. Existing finalized/payment records are not rewritten by the migration.
+
+Salary previews, generation, staff history, monthly attendance lists/exports, monthly attendance/salary reports and deduction eligibility use the same boundaries. Salary list labels no longer subtract an extra day. Payslips display the actual saved start/end dates alongside the salary month. Advances/installments explicitly assigned to a salary month and EPF/ETF contribution months retain that month assignment.
+
+An older draft shows its new period in a notice. **Recalculate Paysheet** applies current dates and attendance to that draft, retains described monetary adjustments, and logs the old period. Overlapping sheets block the change. Finalized/paid periods retain the existing safeguard against changing their dates. Deploy the migration before using the new mode; recalculate old drafts after deployment.
+
+The migration was applied to the local development database after backing up the affected tables. Both existing local drafts were recalculated, including Chamara's November draft, now **31 October–29 November 2026**. No salary payment was recorded.
+
+Verification: 121 focused payroll, period, debt, bulk-attendance and report cases passed (2,483 assertions), followed by all 20 month-end cases after the import-month correction (217 assertions). Frontend build, Blade compilation and formatting passed. A broader 152-case run had six failures in advance editing and holiday/import expectations; selected PHPStan analysis reported 16 errors in existing model/property/type handling. Those broader checks are not fully passing.
+
 ## Recalculate saved paysheets and record dated partial payments
 
 Salary Payments now offers **Recalculate** on Draft, Finalized, Partially Paid and Paid rows. The reason popup applies current attendance, staff salary, OT and EPF/ETF rules to the saved salary period. Drafts remain drafts. Finalized sheets retain their applied advances, repair deductions and old-balance recoveries; recalculation does not recover them again or select new debts. Manual monetary overrides and described adjustments remain. Recorded salary payments and their dates are preserved, and the outstanding balance/status update. A previously paid sheet with a larger net amount becomes Partially Paid so its extra balance can be paid separately.

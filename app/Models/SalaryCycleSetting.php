@@ -20,7 +20,7 @@ class SalaryCycleSetting extends Model
     public static function current(): self
     {
         return static::firstOrCreate([], [
-            'salary_cycle_mode' => 'normal_calendar',
+            'salary_cycle_mode' => 'month_end',
             'custom_cutoff_enabled' => false,
             'cycle_start_rule' => 'previous_month_balance_day',
             'cycle_end_day' => 30,

@@ -108,6 +108,27 @@ class TechnicianController extends Controller
         return redirect()->route('technicians.history', ['technician' => $technician->id]);
     }
 
+    /** Resolve the same attendance dates for the list and every export format. */
+    private function attendancePeriod(Request $request): array
+    {
+        $staff = $request->filled('technician') ? Technician::find($request->technician) : null;
+        $period = app(SalaryCycleService::class)->getSalaryPeriod($request->input('month') ?: today()->format('Y-m'), $staff);
+        $from = Carbon::parse($period['salary_period_start'])->startOfDay();
+        $to = Carbon::parse($period['salary_period_end'])->startOfDay();
+        $filter = $request->input('filter_type');
+        if ($filter === 'range' || (! $filter && ($request->filled('from') || $request->filled('to')))) {
+            return [$request->filled('from') ? Carbon::parse($request->from)->startOfDay() : $from,
+                $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : $to];
+        }
+        if ($filter === 'day' || (! $filter && ! $request->filled('month') && $request->filled('date'))) {
+            $date = $request->filled('date') ? Carbon::parse($request->date)->startOfDay() : today();
+
+            return [$date, $date->copy()];
+        }
+
+        return [$from, $to];
+    }
+
     public function attendanceIndex(Request $request)
     {
         $request->validate([
@@ -118,32 +139,7 @@ class TechnicianController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
         ]);
         $date = $request->date ? Carbon::parse($request->date) : today();
-        $filterType = $request->input('filter_type');
-        if ($filterType === 'range') {
-            $from = $request->filled('from') ? Carbon::parse($request->from)->startOfDay() : today()->startOfMonth();
-            $to = $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : today()->endOfMonth();
-        } elseif ($filterType === 'day') {
-            $from = $request->filled('date') ? Carbon::parse($request->date)->startOfDay() : today()->startOfDay();
-            $to = $from->copy();
-        } elseif ($filterType === 'month') {
-            $from = $request->filled('month') ? Carbon::createFromFormat('Y-m', $request->month)->startOfMonth() : today()->startOfMonth();
-            $to = $from->copy()->endOfMonth();
-        } elseif ($request->filled('from') && $request->filled('to')) {
-            $from = Carbon::parse($request->from)->startOfDay();
-            $to = Carbon::parse($request->to)->startOfDay();
-        } elseif ($request->filled('month')) {
-            $from = Carbon::createFromFormat('Y-m', $request->month)->startOfMonth();
-            $to = $from->copy()->endOfMonth();
-        } elseif ($request->filled('date')) {
-            $from = Carbon::parse($request->date)->startOfDay();
-            $to = $from->copy();
-        } elseif ($request->filled('from') || $request->filled('to')) {
-            $from = $request->filled('from') ? Carbon::parse($request->from)->startOfDay() : today()->startOfMonth();
-            $to = $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : today()->endOfMonth();
-        } else {
-            $from = today()->startOfMonth();
-            $to = today()->endOfMonth();
-        }
+        [$from, $to] = $this->attendancePeriod($request);
         $query = TechnicianAttendance::with('technician')->when($request->technician, fn (Builder $q, $id) => $q->where('technician_id', $id))
             ->when($request->status, fn (Builder $q, $status) => $q->where('status', $status))
             ->whereBetween('date', [$from->toDateString(), $to->toDateString()]);
@@ -185,39 +181,12 @@ class TechnicianController extends Controller
             'format' => ['nullable', 'in:excel,pdf,csv'],
         ]);
 
-        $filterType = $request->input('filter_type');
-        if ($filterType === 'range') {
-            $from = $request->filled('from') ? Carbon::parse($request->from)->startOfDay() : today()->startOfMonth();
-            $to = $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : today()->endOfMonth();
-            $label = $from->format('Ymd').'-'.$to->format('Ymd');
-        } elseif ($filterType === 'day') {
-            $from = $request->filled('date') ? Carbon::parse($request->date)->startOfDay() : today()->startOfDay();
-            $to = $from->copy();
+        [$from, $to] = $this->attendancePeriod($request);
+        $label = $from->format('Ymd').'-'.$to->format('Ymd');
+        if ($request->input('filter_type') === 'month' || (! $request->filled('filter_type') && ! $request->filled('from') && ! $request->filled('to') && (! $request->filled('date') || $request->filled('month')))) {
+            $label = $request->input('month') ?: today()->format('Y-m');
+        } elseif ($from->isSameDay($to)) {
             $label = $from->format('Y-m-d');
-        } elseif ($filterType === 'month') {
-            $from = $request->filled('month') ? Carbon::createFromFormat('Y-m', $request->month)->startOfMonth() : today()->startOfMonth();
-            $to = $from->copy()->endOfMonth();
-            $label = $from->format('Y-m');
-        } elseif ($request->filled('from') && $request->filled('to')) {
-            $from = Carbon::parse($request->from)->startOfDay();
-            $to = Carbon::parse($request->to)->startOfDay();
-            $label = $from->format('Ymd').'-'.$to->format('Ymd');
-        } elseif ($request->filled('month')) {
-            $from = Carbon::createFromFormat('Y-m', $request->month)->startOfMonth();
-            $to = $from->copy()->endOfMonth();
-            $label = $from->format('Y-m');
-        } elseif ($request->filled('date')) {
-            $from = Carbon::parse($request->date)->startOfDay();
-            $to = $from->copy();
-            $label = $from->format('Y-m-d');
-        } elseif ($request->filled('from') || $request->filled('to')) {
-            $from = $request->filled('from') ? Carbon::parse($request->from)->startOfDay() : today()->startOfMonth();
-            $to = $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : today()->endOfMonth();
-            $label = $from->format('Ymd').'-'.$to->format('Ymd');
-        } else {
-            $from = today()->startOfMonth();
-            $to = today()->endOfMonth();
-            $label = $from->format('Y-m');
         }
 
         $technician = $request->filled('technician') ? Technician::find($request->technician) : null;
@@ -604,11 +573,9 @@ class TechnicianController extends Controller
 
         $periodMode = $filters['period'] ?? (($request->filled('from') || $request->filled('to')) ? 'custom' : 'month');
         $selectedMonth = $filters['month'] ?? now()->format('Y-m');
-        $defaultPeriod = $salaryCycle->getSalaryPeriod($selectedMonth.'-01');
-        $isCustomCycle = ($defaultPeriod['salary_cycle_mode'] ?? 'normal_calendar') !== 'normal_calendar';
-        $defaultFrom = $isCustomCycle
-            ? Carbon::parse($defaultPeriod['salary_period_start'])->subDay()->toDateString()
-            : $defaultPeriod['salary_period_start'];
+        $selectedStaff = ! empty($filters['technician']) ? Technician::findOrFail($filters['technician']) : null;
+        $defaultPeriod = $salaryCycle->getSalaryPeriod($selectedMonth.'-01', $selectedStaff);
+        $defaultFrom = $defaultPeriod['salary_period_start'];
         $defaultTo = $defaultPeriod['salary_period_end'];
 
         $from = $periodMode === 'custom' ? ($filters['from'] ?? $defaultFrom) : null;
@@ -1329,7 +1296,7 @@ class TechnicianController extends Controller
             'early_leave_cutoff_time' => ['sometimes', 'nullable', 'date_format:H:i'],
             'late_fee' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'between:0,999999999999.99'],
             'early_leave_fee' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'between:0,999999999999.99'],
-            'salary_period_mode' => ['sometimes', 'required', Rule::in(['system_default', 'normal_calendar', 'custom_start'])],
+            'salary_period_mode' => ['sometimes', 'required', Rule::in(['system_default', 'month_end', 'normal_calendar', 'custom_start'])],
             'salary_start_day' => ['exclude_unless:salary_period_mode,custom_start', 'required', 'integer', 'min:1', 'max:31'],
             'daily_salary' => ['nullable', 'numeric', 'min:0'],
             'hourly_salary' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],

@@ -23,18 +23,19 @@ beforeEach(function () {
 
 test('default thresholds follow individual shifts and their exact boundaries', function () {
     $calculator = app(AttendanceCalculationService::class);
-    expect(StaffWorkSchedule::resolve($this->staff)['late_cutoff'])->toBe('08:15:00');
-    foreach ([['08:14', '16:46', false, false], ['08:15', '16:46', true, false], ['08:14', '16:45', false, true]] as [$in, $out, $late, $early]) {
+    expect(StaffWorkSchedule::resolve($this->staff)['late_cutoff'])->toBe('08:15:00')
+        ->and(StaffWorkSchedule::resolve($this->staff)['early_cutoff'])->toBe('16:00:00');
+    foreach ([['08:14', '16:01', false, false], ['08:14', '16:41', false, false], ['08:15', '16:01', true, false], ['08:14', '16:00', false, true], ['08:14', '15:59', false, true]] as [$in, $out, $late, $early]) {
         $result = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, $in, $out);
         expect($result['late_minutes'] > 0)->toBe($late)->and($result['early_leave_minutes'] > 0)->toBe($early)
             ->and((float) $result['late_deduction_amount'])->toBe($late ? 50.0 : 0.0)->and((float) $result['early_leave_deduction_amount'])->toBe($early ? 50.0 : 0.0);
     }
     $this->staff->update(['work_schedule_mode' => 'custom', 'work_start_time' => '09:00', 'work_end_time' => '18:00']);
     $schedule = StaffWorkSchedule::resolve($this->staff);
-    expect($schedule['late_cutoff'])->toBe('09:15:00')->and($schedule['early_cutoff'])->toBe('17:45:00');
-    $result = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '09:14', '17:46');
+    expect($schedule['late_cutoff'])->toBe('09:15:00')->and($schedule['early_cutoff'])->toBe('17:00:00');
+    $result = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '09:14', '17:01');
     expect($result['late_minutes'])->toBe(0)->and($result['early_leave_minutes'])->toBe(0);
-    $result = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '09:15', '17:45');
+    $result = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '09:15', '17:00');
     expect($result['late_minutes'])->toBeGreaterThan(0)->and($result['early_leave_minutes'])->toBeGreaterThan(0);
 });
 
@@ -165,7 +166,7 @@ test('only incomplete groups retain fees and each completed group becomes a sepa
     foreach (array_slice($dates, 0, $count) as $day) {
         $date = '2026-10-'.$day;
         $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, $date, null,
-            $kind === 'late' ? '08:15' : '08:00', $kind === 'early' ? '16:45' : '17:00');
+            $kind === 'late' ? '08:15' : '08:00', $kind === 'early' ? '16:00' : '17:00');
         TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => $date, 'created_by' => auth()->id()]);
     }
     $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
@@ -196,7 +197,7 @@ test('staff overrides save independently from shifts and inherit company rules w
     $this->get(route('technicians.edit', $this->staff))->assertOk()->assertSeeText('Individual Late / Early Rules');
     $this->put(route('technicians.update', $this->staff), array_replace($data, ['late_cutoff_time' => null, 'early_leave_cutoff_time' => null, 'late_fee' => 0, 'early_leave_fee' => null]))->assertSessionHasNoErrors();
     $schedule = StaffWorkSchedule::resolve($this->staff->fresh());
-    expect($schedule['late_cutoff'])->toBe('09:15:00')->and($schedule['early_cutoff'])->toBe('17:45:00')
+    expect($schedule['late_cutoff'])->toBe('09:15:00')->and($schedule['early_cutoff'])->toBe('17:00:00')
         ->and($schedule['late_fee'])->toBe(0.0)->and($schedule['early_fee'])->toBe(50.0);
     $this->putJson(route('technicians.update', $this->staff), array_replace($data, ['late_cutoff_time' => '08:30']))
         ->assertUnprocessable()->assertJsonValidationErrors('late_cutoff_time');
@@ -207,7 +208,7 @@ test('staff overrides save independently from shifts and inherit company rules w
 test('late and early counters stay separate and use the staff fees for remainders', function () {
     $this->staff->update(['late_fee' => 75, 'early_leave_fee' => 25]);
     foreach (['05', '06'] as $day) {
-        $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, '2026-10-'.$day, null, '08:15', '16:45');
+        $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, '2026-10-'.$day, null, '08:15', '16:00');
         TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => '2026-10-'.$day, 'created_by' => auth()->id()]);
     }
     $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
@@ -271,4 +272,39 @@ test('saving salary settings recalculates unlocked attendance records for OT eli
         ->and($record->actual_ot_minutes)->toBe(23)
         ->and($record->ot_minutes)->toBe(30)
         ->and((float) $record->ot_amount)->toBe(100.0);
+});
+
+test('early leave charges 50 per 15-min interval before cutoff, converts 3 days to half day, and shows office-only details on slip', function () {
+    $calculator = app(AttendanceCalculationService::class);
+    foreach ([['16:01', 0.0], ['16:00', 50.0], ['15:46', 50.0], ['15:45', 100.0], ['15:31', 100.0], ['15:30', 150.0]] as [$out, $expected]) {
+        $metrics = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '08:00', $out);
+        expect((float) $metrics['early_leave_deduction_amount'])->toBe($expected);
+    }
+
+    // Create 4 early-leave days (50 + 100 + 50 waived into 1 half day, 4th at 15:40 = 100 remaining) and 1 late day
+    foreach ([['2026-10-05', '08:00', '15:50'], ['2026-10-06', '08:00', '15:40'], ['2026-10-07', '08:00', '15:59'], ['2026-10-08', '08:00', '15:40'], ['2026-10-10', '08:20', '17:00']] as [$date, $in, $out]) {
+        $metrics = $calculator->calculateDailyAttendance($this->staff, $date, null, $in, $out);
+        TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => $date, 'created_by' => auth()->id()]);
+    }
+
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-10'])->assertSessionHasNoErrors();
+    $sheet = TechnicianSalarySheet::latest('id')->firstOrFail();
+
+    expect((float) $sheet->early_leave_deduction)->toBe(100.0)
+        ->and((float) $sheet->late_deduction)->toBe(50.0)
+        ->and((float) $sheet->half_day_deduction)->toBe(500.0)
+        ->and(data_get($sheet->calculation_snapshot, 'attendance_summary.timing_half_day_penalties.0.waived_fees'))->toEqual(200.0);
+
+    $this->get(route('technicians.salaries.slip', $sheet))
+        ->assertOk()
+        ->assertSee('no-print', false)
+        ->assertSeeText('Office Reference Only')
+        ->assertSeeText('Total: 4')
+        ->assertSeeText('Total: 1')
+        ->assertSeeText('Converted to Half Day: 1')
+        ->assertSeeText('View Details')
+        ->assertSeeText('05 Oct 2026')
+        ->assertSeeText('06 Oct 2026')
+        ->assertSeeText('10 Oct 2026')
+        ->assertSeeText('Early departure #3');
 });

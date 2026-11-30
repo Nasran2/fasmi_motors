@@ -157,10 +157,14 @@ class AttendanceCalculationService
         $result['working_hours'] = round($worked / 60, 2);
         $lateCutoff = $this->time($dateString, $schedule['late_cutoff']);
         $earlyCutoff = $this->time($dateString, $schedule['early_cutoff']);
-        $late = $settings->late_deduction_type === 'Half day per occurrences' ? $in->gte($lateCutoff) : $in->gt($lateCutoff);
-        $early = $settings->early_leave_deduction_type === 'Half day per occurrences' ? $out->lte($earlyCutoff) : $out->lt($earlyCutoff);
-        $result['late_minutes'] = $late ? max(1, (int) $open->diffInMinutes($in)) : 0;
-        $result['early_leave_minutes'] = $early ? max(1, (int) $out->diffInMinutes($close)) : 0;
+        $inMinute = $in->copy()->startOfMinute();
+        $outMinute = $out->copy()->startOfMinute();
+        $lateCutoffMinute = $lateCutoff->copy()->startOfMinute();
+        $earlyCutoffMinute = $earlyCutoff->copy()->startOfMinute();
+        $late = $settings->late_deduction_type === 'Half day per occurrences' ? $inMinute->gte($lateCutoffMinute) : $inMinute->gt($lateCutoffMinute);
+        $early = $settings->early_leave_deduction_type === 'Half day per occurrences' ? $outMinute->lte($earlyCutoffMinute) : $outMinute->lt($earlyCutoffMinute);
+        $result['late_minutes'] = $late ? max(1, (int) $open->copy()->startOfMinute()->diffInMinutes($inMinute)) : 0;
+        $result['early_leave_minutes'] = $early ? max(1, (int) $outMinute->diffInMinutes($close->copy()->startOfMinute())) : 0;
 
         if ($settings->enable_half_day && ($in->gt($this->time($dateString, $schedule['morning_cutoff'])) || $out->lt($this->time($dateString, $schedule['evening_cutoff'])))) {
             $result['status'] = $in->gt($this->time($dateString, $schedule['morning_cutoff'])) ? 'Morning Half Day' : 'Evening Half Day';
@@ -169,6 +173,12 @@ class AttendanceCalculationService
         if (in_array($result['status'], self::HALF_DAY_STATUSES, true)) {
             $result['half_day_deduction_amount'] = round($dailySalary / 2, 2);
         } else {
+            if ($result['status'] === 'Late' && $result['late_minutes'] === 0) {
+                $result['status'] = 'Present';
+            }
+            if ($result['status'] === 'Early Leave' && $result['early_leave_minutes'] === 0) {
+                $result['status'] = 'Present';
+            }
             if ($settings->enable_late_deduction && $result['late_minutes'] > 0) {
                 if ($settings->late_deduction_type !== 'Half day per occurrences') {
                     $result['late_deduction_amount'] = $this->deduction((string) $settings->late_deduction_type, $settings->late_deduction_type === 'Fixed amount' ? $schedule['late_fee'] : (float) $settings->late_deduction_amount, $result['late_minutes'], $dailySalary);
@@ -183,7 +193,7 @@ class AttendanceCalculationService
                 if ($settings->early_leave_deduction_type !== 'Half day per occurrences') {
                     $result['early_leave_deduction_amount'] = $this->deduction((string) $settings->early_leave_deduction_type, $settings->early_leave_deduction_type === 'Fixed amount' ? $schedule['early_fee'] : (float) $settings->early_leave_deduction_amount, $result['early_leave_minutes'], $dailySalary);
                 } else {
-                    $result['early_leave_deduction_amount'] = $schedule['early_fee'];
+                    $result['early_leave_deduction_amount'] = $this->earlyLeaveIntervalFee($outMinute, $earlyCutoffMinute, $schedule['early_fee'], $settings);
                 }
                 if ($result['status'] === 'Present') {
                     $result['status'] = 'Early Leave';
@@ -232,6 +242,20 @@ class AttendanceCalculationService
     public function calculateEarlyLeaveMinutes(CarbonInterface $checkOut, CarbonInterface $closing, int $graceMinutes): int
     {
         return $checkOut->lt($closing->copy()->subMinutes($graceMinutes)) ? $checkOut->diffInMinutes($closing) : 0;
+    }
+
+    public function earlyLeaveIntervalFee(CarbonInterface $checkOut, CarbonInterface $earlyCutoff, float $amountPerInterval, SalarySetting $settings): float
+    {
+        $outMinute = $checkOut->copy()->startOfMinute();
+        $cutoffMinute = $earlyCutoff->copy()->startOfMinute();
+        if ($outMinute->gt($cutoffMinute)) {
+            return 0.0;
+        }
+        $minutesPastCutoff = max(0, (int) floor(($cutoffMinute->getTimestamp() - $outMinute->getTimestamp()) / 60));
+        $interval = max(1, (int) ($settings->early_leave_interval_minutes ?: 15));
+        $intervals = (int) floor($minutesPastCutoff / $interval) + 1;
+
+        return round($intervals * $amountPerInterval, 2);
     }
 
     public function calculateOTEligibility(CarbonInterface $checkIn, CarbonInterface $checkOut, CarbonInterface $opening, CarbonInterface $closing, int $graceMinutes): bool

@@ -1,6 +1,6 @@
 <x-layouts::app title="Salary & Attendance Settings">
   <div class="space-y-6">
-    
+
     {{-- Header --}}
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
@@ -21,16 +21,16 @@
     <x-flash />
 
     <form method="POST" action="{{ route('system-settings.save') }}" class="grid gap-6 lg:grid-cols-3">
-      @csrf<x-submission-token/>
+      @csrf<x-submission-token />
       <input type="hidden" name="group" value="salary">
 
       {{-- Left Columns: Forms --}}
       <div class="lg:col-span-2 space-y-6">
-        
+
         {{-- Section 1: Salary Cycle --}}
         <div class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 class="text-base font-black text-slate-800 border-b border-slate-100 pb-3">⚙️ Salary Cycle & Advances</h2>
-          
+
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
               <label class="label">Salary Cycle</label>
@@ -109,7 +109,7 @@
         {{-- Section 2: Workshop Time Settings --}}
         <div class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 class="text-base font-black text-slate-800 border-b border-slate-100 pb-3">🕒 Workshop Time Settings</h2>
-          
+
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
               <label class="label">Workshop Opening Time <span class="required-star">*</span></label>
@@ -133,8 +133,8 @@
               <label class="label">Weekly Work Days</label>
               <div class="grid grid-cols-4 gap-2 mt-2">
                 @php
-                  $days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-                  $savedDays = $salarySetting->work_days ?? array_values(array_diff($days, app(\App\Services\HolidayService::class)->getWeeklyLeaveDays()));
+                $days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+                $savedDays = $salarySetting->work_days ?? array_values(array_diff($days, app(\App\Services\HolidayService::class)->getWeeklyLeaveDays()));
                 @endphp
                 @foreach($days as $day)
                 <label class="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700">
@@ -152,7 +152,7 @@
         {{-- Section 3: Late Coming Rules --}}
         <div x-data="{ deductionType: @js(old('late_deduction_type', $salarySetting->late_deduction_type)) }" class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 class="text-base font-black text-slate-800 border-b border-slate-100 pb-3">🏃‍♂️ Late Coming Rules</h2>
-          
+
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer select-none">
@@ -195,7 +195,7 @@
         {{-- Section 4: Early Leave Rules --}}
         <div x-data="{ deductionType: @js(old('early_leave_deduction_type', $salarySetting->early_leave_deduction_type)) }" class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 class="text-base font-black text-slate-800 border-b border-slate-100 pb-3">🚶‍♂️ Early Leave Rules</h2>
-          
+
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer select-none">
@@ -205,26 +205,32 @@
               </label>
             </div>
             <div>
-              <label class="label">Early threshold: minutes before staff finish</label>
-              <input type="number" name="early_leave_grace_minutes" value="{{ $salarySetting->early_leave_grace_minutes }}" class="w-full">
+              <label class="label">Early Leave Grace Period (Minutes before Closing)</label>
+              <input type="number" name="early_leave_grace_minutes" min="0" max="1439" value="{{ $salarySetting->early_leave_grace_minutes }}" class="w-full">
+              <p class="mt-1 text-xs text-slate-500">Default 60 min (1 hour): with 05:00 PM closing, leaving within 60 minutes before closing (e.g. 04:01 PM–05:00 PM) is within the grace period; leaving at or before 04:00 PM triggers early leave.</p>
             </div>
             <div>
               <label class="label">Early Leave Deduction Type</label>
               <select x-model="deductionType" name="early_leave_deduction_type" class="w-full">
-                <option value="Half day per occurrences" @selected($salarySetting->early_leave_deduction_type === 'Half day per occurrences')>Fee per departure; replace each completed set with a half day</option>
+                <option value="Half day per occurrences" @selected($salarySetting->early_leave_deduction_type === 'Half day per occurrences')>Fee per interval; replace each completed set with a half day</option>
                 <option value="Fixed amount" @selected($salarySetting->early_leave_deduction_type === 'Fixed amount')>Fixed amount per day</option>
                 <option value="Per minute amount" @selected($salarySetting->early_leave_deduction_type === 'Per minute amount')>Per minute amount</option>
                 <option value="Half-day deduction" @selected($salarySetting->early_leave_deduction_type === 'Half-day deduction')>Half-day deduction</option>
               </select>
             </div>
             <div>
-              <label class="label">Fee amount (Rs.)</label>
+              <label class="label">Fee amount per interval (Rs.)</label>
               <input type="number" step="0.01" name="early_leave_deduction_amount" value="{{ $salarySetting->early_leave_deduction_amount }}" class="w-full">
+            </div>
+            <div>
+              <label class="label">Early leave interval (minutes)</label>
+              <input type="number" name="early_leave_interval_minutes" min="1" max="1440" required value="{{ old('early_leave_interval_minutes', $salarySetting->early_leave_interval_minutes ?? 15) }}" class="w-full">
+              <p class="mt-1 text-xs text-slate-500">With 05:00 PM closing and 60 min grace (04:00 PM cutoff): 03:46–04:00 PM = Rs. 50, 03:31–03:45 PM = Rs. 100.</p>
             </div>
             <div>
               <label class="label">Early departures per half-day deduction</label>
               <input type="number" name="early_occurrences_per_half_day" min="1" max="1000" required value="{{ old('early_occurrences_per_half_day', $salarySetting->early_occurrences_per_half_day) }}" class="w-full">
-              <p class="mt-1 text-xs text-slate-500">Counted separately from late arrivals. Charge the fee for incomplete sets; each completed set replaces its fees with one half-day deduction.</p>
+              <p class="mt-1 text-xs text-slate-500">Counted separately from late arrivals. Every completed set of early departures replaces its interval fees with one half-day deduction.</p>
             </div>
             <div class="pt-6">
               <label class="flex items-center gap-2 cursor-pointer select-none">
@@ -239,7 +245,7 @@
         {{-- Section 5: Overtime Rules --}}
         <div class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 class="text-base font-black text-slate-800 border-b border-slate-100 pb-3">🔥 Overtime (OT) Rules</h2>
-          
+
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer select-none">
@@ -301,7 +307,7 @@
             <h2 class="text-base font-black text-slate-800">📊 Advanced OT Amount Ranges</h2>
             <button type="button" onclick="addSlabRow()" class="btn-secondary !min-h-8 !py-1 !px-2.5 text-xs text-red-600 font-black">＋ Add Slab Row</button>
           </div>
-          
+
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
@@ -359,7 +365,7 @@
         {{-- Section 7: Half Day Rules --}}
         <div class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 class="text-base font-black text-slate-800 border-b border-slate-100 pb-3">🌓 Half Day Rules</h2>
-          
+
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="sm:col-span-2">
               <label class="flex items-center gap-2 cursor-pointer select-none">
@@ -398,18 +404,18 @@
 
       {{-- Right Columns: Paysheet Lock Controls --}}
       <div class="space-y-6">
-        
+
         {{-- Section 8: Finalization --}}
         <div class="panel bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
           <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-500">Paysheet Controls</h3>
-          
+
           <div class="space-y-3">
             <label class="flex items-center gap-2 cursor-pointer select-none">
               <input type="hidden" name="paysheet_finalize_lock" value="0">
               <input type="checkbox" name="paysheet_finalize_lock" value="1" @checked($salarySetting->paysheet_finalize_lock) class="rounded border-slate-300 text-red-600 focus:ring-red-500">
               <span class="text-xs font-bold text-slate-700">Finalization locks paysheet editing completely</span>
             </label>
-            
+
             <label class="flex items-center gap-2 cursor-pointer select-none">
               <input type="hidden" name="require_reason_reopen_paysheet" value="0">
               <input type="checkbox" name="require_reason_reopen_paysheet" value="1" @checked($salarySetting->require_reason_reopen_paysheet) class="rounded border-slate-300 text-red-600 focus:ring-red-500">
@@ -421,7 +427,7 @@
         {{-- Section 9: Payslip Printing --}}
         <div class="panel bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
           <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-500">Payslip Printing</h3>
-          
+
           <div class="space-y-4">
             <div>
               <label class="label">Slip Paper Size <span class="required-star">*</span></label>
@@ -447,6 +453,7 @@
 
   <script>
     let slabCount = 1000;
+
     function addSlabRow() {
       const tbody = document.getElementById('slabsTableBody');
       const newId = 'new_' + (++slabCount);

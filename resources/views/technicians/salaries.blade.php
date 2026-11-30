@@ -245,7 +245,7 @@
               </td>
               <td class="px-4 py-3">
                 <span class="rounded-full px-2 py-0.5 text-[10px] font-black uppercase {{ $sheet->salary_cycle_mode !== 'normal_calendar' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600' }}">
-                  {{ match ($sheet->salary_cycle_mode) { 'custom_cutoff' => 'Custom Cut-Off', 'custom_start' => 'Custom Start Day', default => 'Calendar' } }}
+                  {{ match ($sheet->salary_cycle_mode) { 'month_end' => 'Month-End', 'custom_cutoff' => 'Custom Cut-Off', 'custom_start' => 'Custom Start Day', default => 'Calendar' } }}
                 </span>
               </td>
               <td class="px-4 py-3">Rs. {{ number_format($sheet->gross_salary, 2) }}</td>

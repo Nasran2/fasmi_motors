@@ -83,7 +83,7 @@ class SettingController extends Controller
             $data = $r->validate([
                 'salary_cycle' => 'required|string',
                 'salary_month_start_day' => 'required|integer|min:1|max:31',
-                'salary_cycle_mode' => 'required|in:normal_calendar,custom_cutoff',
+                'salary_cycle_mode' => 'required|in:month_end,normal_calendar,custom_cutoff',
                 'custom_cutoff_enabled' => 'nullable|boolean',
                 'cycle_start_rule' => 'nullable|string|max:100',
                 'cycle_end_day' => 'nullable|integer|min:1|max:31',
@@ -105,6 +105,7 @@ class SettingController extends Controller
 
                 'enable_early_leave_deduction' => 'nullable|boolean',
                 'early_leave_grace_minutes' => 'required|integer|min:0|max:1439',
+                'early_leave_interval_minutes' => 'sometimes|required|integer|min:1|max:1440',
                 'early_leave_deduction_type' => 'required|in:Half day per occurrences,Fixed amount,Per minute amount,Half-day deduction',
                 'early_occurrences_per_half_day' => 'sometimes|required|integer|min:1|max:1000',
                 'early_leave_deduction_amount' => 'required|numeric|min:0',

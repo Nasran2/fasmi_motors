@@ -41,8 +41,8 @@
       @if(auth()->user()->canAccess('settings.salary'))
       <form method="POST" action="{{ route('technicians.attendance.closed-days.store') }}" data-closure-form class="grid items-end gap-3 md:grid-cols-4">
         @csrf<x-submission-token/>@if($previewBatch)<input type="hidden" name="batch" value="{{ $previewBatch->id }}">@endif
-        <label><span class="label">Closure month</span><input type="month" name="month" value="{{ $from->format('Y-m') }}" required class="field"></label>
-        <label><span class="label">Special closed date</span><input type="date" name="closure_date" required min="{{ $from->copy()->startOfMonth()->toDateString() }}" max="{{ $from->copy()->endOfMonth()->toDateString() }}" class="field"></label>
+        <label><span class="label">Closure month</span><input type="month" name="month" value="{{ request('month', today()->format('Y-m')) }}" required class="field"></label>
+        <label><span class="label">Special closed date</span><input type="date" name="closure_date" required min="{{ \Carbon\Carbon::parse(request('month', today()->format('Y-m')).'-01')->startOfMonth()->toDateString() }}" max="{{ \Carbon\Carbon::parse(request('month', today()->format('Y-m')).'-01')->endOfMonth()->toDateString() }}" class="field"></label>
         <label><span class="label">Reason / name</span><input name="closure_name" maxlength="255" required class="field" placeholder="e.g. Shop maintenance"></label>
         <button class="btn-secondary">Add special closed day</button>
       </form>
@@ -244,7 +244,7 @@
       <div x-show="filterType === 'month'" x-cloak>
         <label class="label">Month</label>
         <div class="relative">
-          <input type="month" name="month" :disabled="filterType !== 'month'" value="{{ request('month', $from->format('Y-m')) }}" class="w-full">
+          <input type="month" name="month" :disabled="filterType !== 'month'" value="{{ request('month', today()->format('Y-m')) }}" class="w-full">
           <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
             📅
           </span>

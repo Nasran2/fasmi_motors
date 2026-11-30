@@ -119,10 +119,13 @@ class AttendanceImportService
         }
 
         $month = collect($preview)->pluck('date')->filter()->min();
+        $staffIds = collect($preview)->pluck('technician_id')->filter()->unique();
+        $periodStaff = $technicianId ? Technician::find($technicianId)
+            : ($staffIds->count() === 1 ? Technician::find($staffIds->first()) : null);
 
         return AttendanceImportBatch::create([
             'file_name' => $file->getClientOriginalName(),
-            'month' => $month ? Carbon::parse($month)->startOfMonth() : null,
+            'month' => $month ? app(SalaryCycleService::class)->salaryMonthForDate($month, $periodStaff) : null,
             'imported_by' => $userId,
             'total_rows' => count($preview),
             'duplicate_rows' => collect($preview)->where('duplicate', true)->count(),

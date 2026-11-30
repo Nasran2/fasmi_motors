@@ -85,14 +85,18 @@ class SalarySheetDetailService
             $sheet = TechnicianSalarySheet::whereKey($sheet->id)->lockForUpdate()->firstOrFail();
             abort_unless(in_array($sheet->status, ['Draft', 'Finalized', 'Partially Paid', 'Paid'], true), 422, 'This paysheet cannot be recalculated.');
             $finalized = $sheet->status !== 'Draft';
+            $month = data_get($sheet->calculation_snapshot, 'salary_cycle.salary_month', $sheet->period_end);
+            $period = $finalized
+                ? ['salary_period_start' => $sheet->period_start->toDateString(), 'salary_period_end' => $sheet->period_end->toDateString()]
+                : app(SalaryCycleService::class)->previewSalaryPeriod($month, $staff);
             if (TechnicianSalarySheet::where('technician_id', $staff->id)->whereKeyNot($sheet->id)
-                ->whereDate('period_start', '<=', $sheet->period_end)->whereDate('period_end', '>=', $sheet->period_start)
-                ->whereIn('status', ['Finalized', 'Partially Paid', 'Paid'])->exists()) {
-                throw ValidationException::withMessages(['reason' => 'This period overlaps locked salary attendance.']);
+                ->whereDate('period_start', '<=', $period['salary_period_end'])->whereDate('period_end', '>=', $period['salary_period_start'])
+                ->when($finalized, fn ($query) => $query->whereIn('status', ['Finalized', 'Partially Paid', 'Paid']))->exists()) {
+                throw ValidationException::withMessages(['reason' => 'This period overlaps another salary sheet.']);
             }
             $before = $sheet->getAttributes();
             $calculator = app(AttendanceCalculationService::class);
-            foreach (TechnicianAttendance::where('technician_id', $staff->id)->whereBetween('date', [$sheet->period_start, $sheet->period_end])->lockForUpdate()->get() as $row) {
+            foreach (TechnicianAttendance::where('technician_id', $staff->id)->whereBetween('date', [$period['salary_period_start'], $period['salary_period_end']])->lockForUpdate()->get() as $row) {
                 $old = $row->getAttributes();
                 $overrides = ['break_minutes' => $row->break_minutes, 'auto_filled_checkout' => $row->is_auto_checkout];
                 if ($row->is_manual_edit) {
@@ -108,9 +112,8 @@ class SalarySheetDetailService
             // Only the manual supplement is an input; automatic closed-day pay is recomputed.
             $inputs['worked_on_leave_pay'] = data_get($sheet->calculation_snapshot, 'earnings.worked_on_leave_manual', $inputs['worked_on_leave_pay'] ?? 0);
             $inputs['paid_amount'] = (float) $sheet->paid_amount;
-            $month = data_get($sheet->calculation_snapshot, 'salary_cycle.salary_month', $sheet->period_end);
             $values = app(SalaryCalculationService::class)->generateMonthlySalary($staff, $month, $inputs, settledSheet: $finalized ? $sheet : null);
-            if ($values['period_start']->toDateString() !== $sheet->period_start->toDateString() || $values['period_end']->toDateString() !== $sheet->period_end->toDateString()) {
+            if ($finalized && ($values['period_start']->toDateString() !== $sheet->period_start->toDateString() || $values['period_end']->toDateString() !== $sheet->period_end->toDateString())) {
                 throw ValidationException::withMessages(['reason' => 'The salary cycle changed. Restore the original period settings before recalculating this paysheet.']);
             }
             foreach (TechnicianContribution::where('salary_sheet_id', $sheet->id)->lockForUpdate()->get() as $contribution) {
@@ -124,6 +127,7 @@ class SalarySheetDetailService
             }
             $snapshot = array_replace($sheet->calculation_snapshot ?? [], $values['calculation_snapshot']);
             $snapshot['recalculations'][] = ['reason' => $reason, 'at' => now()->toIso8601String(), 'user_id' => auth()->id(),
+                'previous_period_start' => $sheet->period_start->toDateString(), 'previous_period_end' => $sheet->period_end->toDateString(),
                 'previous_gross' => (float) $sheet->gross_salary, 'previous_deductions' => (float) $sheet->total_deductions,
                 'previous_net' => (float) $sheet->net_payable, 'paid_amount' => (float) $sheet->paid_amount];
             $values['calculation_snapshot'] = app(SalaryBalanceService::class)->restate($snapshot, $values['gross_salary'], $values['total_deductions']);

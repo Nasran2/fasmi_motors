@@ -142,6 +142,11 @@ class SalaryCalculationService
             'attendance_half_days' => $halfDays,
             'timing_half_day_penalties' => $timing['penalties'],
             'timing_fee_items' => $timing['fee_items'],
+            'timing_occurrences' => $timing['occurrences'],
+            'late_half_day_count' => collect($timing['penalties'])->where('kind', 'late')->count(),
+            'early_half_day_count' => collect($timing['penalties'])->where('kind', 'early')->count(),
+            'late_half_day_amount' => round((float) collect($timing['penalties'])->where('kind', 'late')->sum('amount'), 2),
+            'early_half_day_amount' => round((float) collect($timing['penalties'])->where('kind', 'early')->sum('amount'), 2),
             'late_days' => $settings->late_deduction_type === 'Half day per occurrences' ? $timing['late'] : $records->where('late_minutes', '>', 0)->count(),
             'early_leave_days' => $settings->early_leave_deduction_type === 'Half day per occurrences' ? $timing['early'] : $records->where('early_leave_minutes', '>', 0)->count(),
             'auto_checkout_days' => $records->where('is_auto_checkout', true)->count(),
@@ -164,7 +169,7 @@ class SalaryCalculationService
             'half_day_deduction' => round($halfDayRows->count() * $halfDayRate + array_sum(array_column($timing['penalties'], 'amount')), 2),
             'attendance_override_adjustment' => round((float) $overrideAdjustment, 2),
             'payment_rules' => $settings->only(['enable_late_deduction', 'late_deduction_type', 'late_grace_minutes', 'late_deduction_amount', 'late_occurrences_per_half_day',
-                'enable_early_leave_deduction', 'early_leave_deduction_type', 'early_leave_grace_minutes', 'early_leave_deduction_amount', 'early_occurrences_per_half_day',
+                'enable_early_leave_deduction', 'early_leave_deduction_type', 'early_leave_grace_minutes', 'early_leave_interval_minutes', 'early_leave_deduction_amount', 'early_occurrences_per_half_day',
                 'enable_ot', 'ot_calculation_type', 'ot_slab_minutes', 'ot_amount_per_slab', 'ot_round_method', 'ot_grace_minutes_after_closing', 'leave_work_salary_divisor']),
         ];
     }
@@ -189,7 +194,8 @@ class SalaryCalculationService
     public function getTechnicianPendingDeductions(int $technicianId, CarbonInterface|string $month, CarbonInterface|string|null $periodEnd = null): array
     {
         $start = Carbon::parse($month)->startOfMonth();
-        $end = $periodEnd ? Carbon::parse($periodEnd)->endOfDay() : $start->copy()->endOfMonth();
+        $end = $periodEnd ? Carbon::parse($periodEnd)->endOfDay()
+            : Carbon::parse($this->salaryCycle->getSalaryPeriod($start, Technician::findOrFail($technicianId))['salary_period_end'])->endOfDay();
         $manual = TechnicianDeduction::where('technician_id', $technicianId)->where('status', 'pending')
             ->where(fn ($query) => $query->whereNull('source_type')->orWhereNotIn('source_type', SalaryBalanceService::SOURCES))
             ->whereDate('deduction_date', '<=', $end)->orderBy('deduction_date')->get();
