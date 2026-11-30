@@ -354,7 +354,9 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
     $this->get(route('technicians.salaries.slip', $sheet))
         ->assertOk()
         ->assertSeeText('Holidays')
-        ->assertSeeText('Auto check-in');
+        ->assertSeeText('Auto check-in')
+        ->assertSeeText('Employee signature')
+        ->assertSeeText('Confirmed: Payment received');
 });
 
 test('early leave charges 50 per 15-min interval before cutoff, converts 3 days to half day, and shows office-only details on slip', function () {

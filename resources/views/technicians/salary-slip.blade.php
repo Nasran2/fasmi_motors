@@ -64,7 +64,7 @@
             tfoot { display: table-row-group; }
             footer { break-inside: avoid; page-break-inside: avoid; }
 
-            body { background: white; margin: 0; padding: 0; }
+            body { background: white !important; margin: 0 !important; padding: 0 !important; }
             .no-print { display: none !important; }
             @if($paperSize === '80mm')
             @page { size: 80mm auto; margin: 0; }
@@ -83,54 +83,69 @@
             .rounded-2xl, .rounded-3xl, .rounded-xl { border-radius: 0 !important; }
             @else
             @page { size: A4 portrait; margin: 8mm; }
-            .salary-document { width: auto; max-width: none; margin: 0; }
+            .salary-document { width: 100%; max-width: 194mm; margin: 0 auto; }
             .salary-document > .salary-payslip { margin: 0 !important; }
             .print-border-0 { border: none !important; box-shadow: none !important; padding: 0 !important; }
-            body, .salary-payslip { font-size: 11px !important; line-height: 1.32 !important; }
-            .salary-payslip { display: block !important; min-height: 0 !important; }
-            .salary-payslip .mt-16, .salary-payslip .mt-12 { margin-top: 10px !important; }
-            .salary-payslip .mt-6, .salary-payslip .mt-5 { margin-top: 8px !important; }
-            .salary-payslip .mt-4, .salary-payslip .mt-3 { margin-top: 5px !important; }
-            .salary-payslip .mt-2 { margin-top: 2px !important; }
-            .salary-payslip .mt-1 { margin-top: 1px !important; }
-            .salary-payslip .p-6, .salary-payslip .p-4 { padding: 7px 10px !important; }
-            .salary-payslip .p-3 { padding: 4px 6px !important; }
-            .salary-payslip .gap-8, .salary-payslip .gap-6 { gap: 12px !important; }
-            .salary-payslip .gap-4, .salary-payslip .gap-3 { gap: 6px !important; }
-            .salary-payslip .text-4xl, .salary-payslip .text-3xl { font-size: 19px !important; }
-            .salary-payslip .text-2xl { font-size: 19px !important; }
+            body, .salary-payslip { font-size: 11.5px !important; line-height: 1.38 !important; }
+            .salary-payslip { display: flex !important; flex-direction: column !important; min-height: 278mm; box-sizing: border-box !important; }
+            .salary-slip-content { flex: 1 0 auto !important; }
+            .salary-payslip .mt-16, .salary-payslip .mt-12 { margin-top: 12px !important; }
+            .salary-payslip .mt-6, .salary-payslip .mt-5 { margin-top: 11px !important; }
+            .salary-payslip .mt-4, .salary-payslip .mt-3 { margin-top: 7px !important; }
+            .salary-payslip .mt-2 { margin-top: 3px !important; }
+            .salary-payslip .mt-1 { margin-top: 2px !important; }
+            .salary-payslip .p-6, .salary-payslip .p-4 { padding: 9px 12px !important; }
+            .salary-payslip .p-3 { padding: 6px 8px !important; }
+            .salary-payslip .gap-8, .salary-payslip .gap-6 { gap: 16px !important; }
+            .salary-payslip .gap-4, .salary-payslip .gap-3 { gap: 8px !important; }
+            .salary-payslip .text-4xl, .salary-payslip .text-3xl { font-size: 20px !important; }
+            .salary-payslip .text-2xl { font-size: 20px !important; }
             .salary-payslip .text-xl, .salary-payslip .text-lg { font-size: 14px !important; }
-            .salary-payslip .text-sm { font-size: 11px !important; }
-            .salary-payslip .text-xs { font-size: 10px !important; }
-            .salary-payslip .py-2 { padding-block: 3px !important; }
-            .salary-payslip .pt-2 { padding-top: 3px !important; }
-            .salary-payslip .salary-slip-header { padding-bottom: 6px !important; }
-            .salary-payslip .salary-person-details { padding: 8px 10px !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-            .salary-payslip h2 { padding-bottom: 2px !important; break-after: avoid-page; }
-            .salary-payslip .space-y-2 > :not(:last-child) { margin-bottom: 3px !important; }
-            .salary-payslip .salary-attendance-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; gap: 4px !important; }
-            .salary-payslip .salary-attendance-item { padding: 4px 4px !important; }
+            .salary-payslip .text-sm { font-size: 11.5px !important; }
+            .salary-payslip .text-xs { font-size: 10.5px !important; }
+            .salary-payslip .py-2 { padding-block: 4px !important; }
+            .salary-payslip .pt-2 { padding-top: 4px !important; }
+            .salary-payslip .salary-slip-header { padding-bottom: 10px !important; }
+            .salary-payslip .salary-person-details { padding: 10px 12px !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+            .salary-payslip h2 { padding-bottom: 3px !important; break-after: avoid-page; }
+            .salary-payslip .space-y-2 > :not(:last-child) { margin-bottom: 4px !important; }
+            .salary-payslip .salary-attendance-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; gap: 6px !important; }
+            .salary-payslip .salary-attendance-item { padding: 6px 5px !important; }
             .salary-payslip .salary-attendance-item small { font-size: 8.5px !important; }
             .salary-payslip .salary-attendance-item { background: #f1f5f9 !important; border: 1px solid #e2e8f0; }
             .salary-payslip .salary-person-details { background: #f8fafc !important; }
             .salary-payslip .salary-earnings-grid, .salary-payslip .salary-reference-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
             .salary-payslip .salary-summary-grid { grid-template-columns: repeat(var(--salary-summary-columns), minmax(0, 1fr)) !important; }
-            .salary-payslip .salary-net-pay { flex-direction: row !important; padding: 8px 12px !important; background: #0b2447 !important; color: #fff !important; box-shadow: none !important; }
+            .salary-payslip .salary-net-pay { flex-direction: row !important; padding: 10px 14px !important; background: #0b2447 !important; color: #fff !important; box-shadow: none !important; }
             .salary-payslip .salary-net-pay span { color: #dbeafe !important; }
-            .salary-payslip .salary-net-pay strong { color: #34d399 !important; }
-            .salary-payslip .salary-net-pay strong { margin-top: 0 !important; }
-            .salary-payslip .salary-payment-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; padding: 6px 10px !important; }
-            .salary-payslip .salary-signatures { margin-top: 10px !important; padding-top: 4mm !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; font-size: 10px !important; }
-            .salary-payslip .salary-signatures .pt-3 { padding-top: 4px !important; }
+            .salary-payslip .salary-net-pay strong { color: #34d399 !important; margin-top: 0 !important; }
+            .salary-payslip .salary-payment-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; padding: 8px 12px !important; }
+            .salary-payslip .salary-signatures { flex: 0 0 auto !important; margin-top: auto !important; padding-top: 12mm !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 14px !important; font-size: 10px !important; }
             .salary-payslip .salary-attendance, .salary-payslip .salary-person-details,
             .salary-payslip .salary-summary-grid, .salary-payslip .salary-net-pay,
             .salary-payslip .salary-payment-summary { break-inside: avoid; page-break-inside: avoid; }
-            .salary-payslip .salary-debt-summary { border: 2px solid #b91c1c !important; padding: 7px 10px !important; }
+            .salary-payslip .salary-debt-summary { border: 2px solid #b91c1c !important; padding: 8px 12px !important; }
             .salary-payslip .salary-debt-summary strong { color: #991b1b !important; }
             .salary-payslip .text-slate-300 { color: #162337 !important; }
 
             @endif
         }
+        @if($paperSize !== '80mm')
+        body.salary-print-measure { margin: 0 !important; padding: 0 !important; font-size: 11.5px !important; line-height: 1.38 !important; }
+        body.salary-print-measure .no-print { display: none !important; }
+        body.salary-print-measure .salary-document { width: 194mm !important; max-width: 194mm !important; margin: 0 auto !important; }
+        body.salary-print-measure .salary-payslip { font-size: 11.5px !important; line-height: 1.38 !important; padding: 0 !important; min-height: 0 !important; border: none !important; }
+        body.salary-print-measure .salary-payslip .mt-16, body.salary-print-measure .salary-payslip .mt-12 { margin-top: 12px !important; }
+        body.salary-print-measure .salary-payslip .mt-6, body.salary-print-measure .salary-payslip .mt-5 { margin-top: 11px !important; }
+        body.salary-print-measure .salary-payslip .mt-4, body.salary-print-measure .salary-payslip .mt-3 { margin-top: 7px !important; }
+        body.salary-print-measure .salary-payslip .p-6, body.salary-print-measure .salary-payslip .p-4 { padding: 9px 12px !important; }
+        body.salary-print-measure .salary-payslip .p-3 { padding: 6px 8px !important; }
+        body.salary-print-measure .salary-payslip .salary-attendance-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; gap: 6px !important; }
+        body.salary-print-measure .salary-payslip .salary-attendance-item { padding: 6px 5px !important; }
+        body.salary-print-measure .salary-payslip .salary-earnings-grid, body.salary-print-measure .salary-payslip .salary-reference-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+        body.salary-print-measure .salary-payslip .salary-summary-grid { grid-template-columns: repeat(var(--salary-summary-columns), minmax(0, 1fr)) !important; }
+        body.salary-print-measure .salary-payslip .salary-signatures { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 14px !important; margin-top: 12mm !important; padding-top: 0 !important; }
+        @endif
     </style>
 </head>
 <body class="text-slate-900 antialiased p-4 sm:p-8">
@@ -387,15 +402,23 @@
 
     </div>
 
-    <footer class="salary-signatures mt-16 grid grid-cols-3 gap-8 text-center text-xs text-slate-500">
+    <footer class="salary-signatures mt-16 grid grid-cols-2 sm:grid-cols-4 gap-6 text-center text-xs text-slate-500">
         <div>
-            <div class="border-t border-slate-300 pt-3">Prepared by: {{ $sheet->preparedBy?->name ?? '—' }}</div>
+            <div class="h-8"></div>
+            <div class="border-t border-slate-400 pt-2 font-semibold text-slate-700">Prepared by: {{ $sheet->preparedBy?->name ?? '—' }}</div>
         </div>
         <div>
-            <div class="border-t border-slate-300 pt-3">Authorized signature</div>
+            <div class="h-8"></div>
+            <div class="border-t border-slate-400 pt-2 font-semibold text-slate-700">Authorized signature</div>
         </div>
         <div>
-            <div class="border-t border-slate-300 pt-3">Paid date: {{ $sheet->payment_date?->format('d M Y') ?? $sheet->paid_at?->format('d M Y') ?? '—' }}</div>
+            <div class="h-8"></div>
+            <div class="border-t border-slate-400 pt-2 font-semibold text-slate-700">Employee signature</div>
+            <p class="mt-0.5 text-[10px] text-slate-500">Confirmed: Payment received</p>
+        </div>
+        <div>
+            <div class="h-8"></div>
+            <div class="border-t border-slate-400 pt-2 font-semibold text-slate-700">Paid date: {{ $sheet->payment_date?->format('d M Y') ?? $sheet->paid_at?->format('d M Y') ?? '—' }}</div>
         </div>
     </footer>
   </article>
@@ -408,21 +431,28 @@
     const content = slip?.querySelector('.salary-slip-content');
     const footer = slip?.querySelector('.salary-signatures');
     if (!slip || !content) return;
+
     slip.style.zoom = '';
-    const prevMinHeight = slip.style.minHeight;
-    slip.style.minHeight = '0px';
-    const totalHeight = content.scrollHeight + (footer ? footer.scrollHeight + 24 : 0);
-    slip.style.minHeight = prevMinHeight;
-    const maxA4PrintPx = 1040;
-    if (totalHeight > maxA4PrintPx) {
-      const ratio = Math.max(0.72, Math.min(1, maxA4PrintPx / totalHeight));
+    slip.style.minHeight = '';
+
+    document.body.classList.add('salary-print-measure');
+    const measuredHeight = content.getBoundingClientRect().height + (footer ? footer.getBoundingClientRect().height + 36 : 0);
+    document.body.classList.remove('salary-print-measure');
+
+    const maxA4PrintPx = 1045;
+    if (measuredHeight > maxA4PrintPx) {
+      const ratio = Math.max(0.72, Math.min(1, maxA4PrintPx / measuredHeight));
       slip.style.zoom = String(Number(ratio.toFixed(3)));
+      slip.style.minHeight = `${Math.round(278 / ratio)}mm`;
     }
   }
   window.addEventListener('beforeprint', fitPayslipToSinglePage);
   window.addEventListener('afterprint', () => {
     const slip = document.querySelector('.salary-payslip');
-    if (slip) slip.style.zoom = '';
+    if (slip) {
+      slip.style.zoom = '';
+      slip.style.minHeight = '';
+    }
   });
 </script>
 @endif
