@@ -55,14 +55,22 @@
         </div>
 
         {{-- Section 1B: Salary Month Calculation Rule --}}
+        @php
+          $cycleBadgeClass = $salaryCycleSetting->salary_cycle_mode === 'month_end'
+            ? 'bg-emerald-100 text-emerald-700'
+            : ($salaryCycleSetting->isCustomCutoffActive() ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600');
+          $cycleBadgeLabel = $salaryCycleSetting->salary_cycle_mode === 'month_end'
+            ? 'Month-End Cycle'
+            : ($salaryCycleSetting->isCustomCutoffActive() ? 'Custom ON' : 'Calendar Month');
+        @endphp
         <div class="panel bg-white border border-red-100 rounded-xl p-6 space-y-4 shadow-sm">
           <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
             <div>
               <h2 class="text-base font-black text-slate-800">📅 Salary Month Calculation Rule</h2>
-              <p class="mt-1 text-xs text-slate-500">Use calendar months by default, or enable the custom cut-off cycle for carried salary days.</p>
+              <p class="mt-1 text-xs text-slate-500">Use month-end carried period by default (previous month last day to day before this month last day), calendar month, or custom cut-off cycle.</p>
             </div>
-            <span class="rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider {{ $salaryCycleSetting->isCustomCutoffActive() ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600' }}">
-              {{ $salaryCycleSetting->isCustomCutoffActive() ? 'Custom ON' : 'Calendar Month' }}
+            <span class="rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider {{ $cycleBadgeClass }}">
+              {{ $cycleBadgeLabel }}
             </span>
           </div>
 
@@ -70,9 +78,11 @@
             <div>
               <label class="label">Salary Calculation Mode</label>
               <select name="salary_cycle_mode" class="w-full">
-                <option value="normal_calendar" @selected($salaryCycleSetting->salary_cycle_mode === 'normal_calendar')>Normal Calendar Month</option>
+                <option value="month_end" @selected($salaryCycleSetting->salary_cycle_mode === 'month_end')>Month-End Cycle (Prev. Month Last Day to Day Before Last)</option>
+                <option value="normal_calendar" @selected($salaryCycleSetting->salary_cycle_mode === 'normal_calendar')>Normal Calendar Month (1st to Last Day)</option>
                 <option value="custom_cutoff" @selected($salaryCycleSetting->salary_cycle_mode === 'custom_cutoff')>Custom Cut-Off Cycle</option>
               </select>
+              <p class="mt-1 text-[10px] text-slate-400">Month-End example for Nov 2026: 31 Oct 2026 to 29 Nov 2026 (30 Nov carries to Dec).</p>
             </div>
             <div class="pt-7">
               <label class="flex items-center gap-2 cursor-pointer select-none">

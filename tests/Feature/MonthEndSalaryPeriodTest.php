@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\SalaryCycleSetting;
+use App\Models\SalarySetting;
 use App\Models\Technician;
 use App\Models\TechnicianAttendance;
 use App\Models\TechnicianDeduction;
@@ -152,4 +153,32 @@ it('rejects draft period changes that would reuse finalized attendance and rolls
     expect($november->fresh()->calculation_snapshot)->toBe($snapshot)
         ->and($november->fresh()->period_start->toDateString())->toBe('2026-11-01')
         ->and($october->fresh()->period_end->toDateString())->toBe('2026-10-31');
+});
+
+it('shows month_end option in salary settings and preserves month-end period after saving settings and recalculating', function () {
+    $page = $this->get(route('system-settings.salary-settings'))->assertOk();
+    $page->assertSee('value="month_end"', false)
+        ->assertSee('Month-End Cycle');
+
+    $settings = SalarySetting::firstOrCreate([])->fresh()->toArray();
+    unset($settings['id'], $settings['created_at'], $settings['updated_at']);
+    $settings = array_replace($settings, [
+        'group' => 'salary',
+        'salary_cycle_mode' => 'month_end',
+        'slip_paper_size' => 'A4',
+        'work_days' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+    ]);
+
+    $this->post(route('system-settings.save'), $settings)->assertSessionHasNoErrors();
+    expect(SalaryCycleSetting::current()->salary_cycle_mode)->toBe('month_end');
+
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
+    $sheet = TechnicianSalarySheet::firstOrFail();
+
+    $this->post(route('technicians.salaries.refresh-attendance', $sheet), ['reason' => 'Recalculate after updating salary settings'])->assertSessionHasNoErrors();
+    $sheet->refresh();
+
+    expect($sheet->period_start->toDateString())->toBe('2026-10-31')
+        ->and($sheet->period_end->toDateString())->toBe('2026-11-29')
+        ->and($sheet->salary_cycle_mode)->toBe('month_end');
 });
