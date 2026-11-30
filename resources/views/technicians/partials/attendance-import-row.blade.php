@@ -1,4 +1,4 @@
-<tr data-import-row data-row-key="{{ $row['row'] }}" data-new-row="{{ !empty($row['is_new']) ? '1' : '0' }}" class="{{ $row['row_colour'] }} {{ $row['duplicate'] ? 'opacity-50' : '' }}">
+<tr data-import-row data-row-key="{{ $row['row'] }}" data-new-row="{{ !empty($row['is_new']) ? '1' : '0' }}" data-default-paid-leave="{{ !empty($row['default_paid_leave']) ? '1' : '0' }}" class="{{ $row['row_colour'] }} {{ $row['duplicate'] ? 'opacity-50' : '' }}">
               <td class="px-4 py-2 font-mono text-slate-500"><span data-row-number>{{ !empty($row['is_new']) ? 'New' : $row['row'] }}</span>
                 <input data-row-id type="hidden" name="rows[{{ $row['row'] }}][row]" value="{{ $row['row'] }}">
                 <input type="hidden" name="rows[{{ $row['row'] }}][is_new]" value="{{ !empty($row['is_new']) ? '1' : '0' }}">
@@ -34,7 +34,8 @@
                 <input data-import-date type="date" name="rows[{{ $row['row'] }}][date]" value="{{ $row['date'] }}" class="py-1 px-2 border-slate-300 rounded text-xs w-[120px]" required><span data-shop-day-label class="mt-1 block text-xs font-semibold">{{ $row['shop_day']['label'] }}{{ $row['future_day'] ? ' · Future date' : '' }}</span>
               </td>
               <td class="px-4 py-2">
-                <input data-import-in type="time" name="rows[{{ $row['row'] }}][check_in]" value="{{ $row['check_in'] ? substr($row['check_in'], 0, 5) : '' }}" class="py-1 px-2 border-slate-300 rounded text-xs w-[100px]">
+                <input data-import-in type="time" name="rows[{{ $row['row'] }}][check_in]" value="{{ $row['check_in'] ? substr($row['check_in'], 0, 5) : '' }}" class="py-1 px-2 border-slate-300 rounded text-xs w-[100px] {{ ($row['schedule_filled_in'] ?? false) ? 'border-blue-300 bg-blue-50 text-blue-700' : '' }}">
+                  <span data-auto-checkin-note @if(! ($row['schedule_filled_in'] ?? false)) hidden @endif class="block mt-1 text-[9px] text-blue-600 font-bold uppercase tracking-wider leading-tight">Auto (scheduled open)</span>
               </td>
               <td class="px-4 py-2">
                 <input data-import-out type="time" name="rows[{{ $row['row'] }}][check_out]" value="{{ $row['check_out'] ? substr($row['check_out'], 0, 5) : '' }}" class="py-1 px-2 border-slate-300 rounded text-xs w-[100px] {{ ($row['auto_filled_checkout'] ?? false) ? 'border-blue-300 bg-blue-50 text-blue-700' : '' }}">

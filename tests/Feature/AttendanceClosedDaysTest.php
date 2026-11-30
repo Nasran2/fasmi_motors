@@ -35,34 +35,37 @@ beforeEach(function () {
     };
 });
 
-test('preview uses weekly work settings and colours special closures separately from personal paid leave', function () {
+test('preview uses weekly work settings and colours missing working days as absent unless marked paid leave', function () {
     $batch = ($this->preview)([['2026-10-13', '', ''], ['2026-10-14', '', ''], ['2026-10-16', '', ''], ['2026-10-17', '08:00', '17:00']]);
     $rows = $batch->preview_data;
-    expect($rows[0]['mark_leave'])->toBeTrue()->and($rows[0]['shop_day']['kind'])->toBe('working')
+    expect($rows[0]['mark_leave'])->toBeFalse()->and($rows[0]['shop_day']['kind'])->toBe('working')
         ->and($rows[1]['mark_leave'])->toBeFalse()->and($rows[1]['shop_day']['kind'])->toBe('special')
         ->and($rows[2]['mark_leave'])->toBeFalse()->and($rows[2]['shop_day']['kind'])->toBe('weekly')
         ->and($rows[3]['mark_leave'])->toBeFalse();
     $response = $this->get(route('technicians.attendance.index', ['batch' => $batch->id, 'month' => '2026-10']))
-        ->assertOk()->assertSeeText('Shop maintenance')->assertSeeText('Paid leave')
-        ->assertSee('bg-violet-50', false)->assertSee('bg-sky-50', false)->assertSee('bg-amber-50', false);
+        ->assertOk()->assertSeeText('Shop maintenance')->assertSeeText('Absent')
+        ->assertSee('bg-violet-50', false)->assertSee('bg-sky-50', false)->assertSee('bg-rose-50', false);
     $dom = new DOMDocument;
     @$dom->loadHTML($response->getContent());
     $xpath = new DOMXPath($dom);
     expect($xpath->query('//form[@id="attendance-import-form"]//input[@type="checkbox" and @data-import-leave]')->length)->toBe(4)
         ->and($xpath->query('//form[@id="attendance-import-form"]//*[@aria-label="Attendance colour meanings"]')->length)->toBe(1);
-    $response->assertSeeText('Not paid leave?')->assertSeeText('Absent / unpaid, normal deduction');
+    $response->assertSeeText('Missing punches?')->assertSeeText('Absent / unpaid, normal deduction');
 });
 
-test('checked working-day absences import as paid leave and shop closures are not personal leave or deductions', function () {
-    $batch = ($this->preview)([['2026-10-13', '', ''], ['2026-10-14', '', ''], ['2026-10-16', '', '']]);
-    $this->post(route('technicians.attendance.import.confirm', $batch))->assertRedirect()->assertSessionHasNoErrors();
+test('missing working-day punches import as absent by default while shop closures are paid closed and checked leave imports as paid leave', function () {
+    $batch = ($this->preview)([['2026-10-12', '', ''], ['2026-10-13', '', ''], ['2026-10-14', '', ''], ['2026-10-16', '', '']]);
+    $rows = collect($batch->preview_data)->map(fn ($row) => ['row' => $row['row'], 'date' => $row['date'], 'check_in' => null, 'check_out' => null,
+        'technician_id' => $this->staff->id, 'mark_leave' => $row['date'] === '2026-10-13' ? 1 : 0])->all();
+    $this->post(route('technicians.attendance.import.confirm', $batch), ['rows' => $rows])->assertRedirect()->assertSessionHasNoErrors();
     $records = TechnicianAttendance::orderBy('date')->get();
-    expect($records[0]->status)->toBe('Paid Leave')->and((float) $records[0]->deduction_amount)->toBe(0.0)
-        ->and($records[0]->is_leave_day)->toBeFalse()->and($records[0]->leave_type)->toBeNull()
-        ->and($records[1]->status)->toBe('Company Holiday')->and($records[1]->is_leave_day)->toBeTrue()
-        ->and($records[2]->status)->toBe('Weekly Leave')->and((float) $records->sum('deduction_amount'))->toBe(0.0);
+    expect($records[0]->status)->toBe('Absent')->and((float) $records[0]->deduction_amount)->toBe(1000.0)
+        ->and($records[1]->status)->toBe('Paid Leave')->and((float) $records[1]->deduction_amount)->toBe(0.0)
+        ->and($records[1]->is_leave_day)->toBeFalse()->and($records[1]->leave_type)->toBeNull()
+        ->and($records[2]->status)->toBe('Not Worked')->and($records[2]->leave_type)->toBe('Company Holiday')->and($records[2]->is_leave_day)->toBeTrue()
+        ->and($records[3]->status)->toBe('Not Worked')->and($records[3]->leave_type)->toBe('Weekly Leave')->and((float) $records->where('date', '>=', '2026-10-13')->sum('deduction_amount'))->toBe(0.0);
     $summary = app(SalaryCalculationService::class)->getAttendanceSummary($this->staff->id, '2026-10-12', '2026-10-17');
-    expect($summary['approved_leave_days'])->toBe(1)->and($summary['absent_days'])->toBe(0)
+    expect($summary['approved_leave_days'])->toBe(1)->and($summary['absent_days'])->toBe(1)
         ->and($summary['weekly_leave_days'])->toBe(1)->and($summary['custom_holiday_days'])->toBe(1);
 });
 
@@ -128,7 +131,8 @@ test('both weekly settings screens control the same attendance calendar includin
 test('disabled and inactive holiday dates are working days unless the weekday is closed', function () {
     $this->special->update(['is_leave_enabled' => false]);
     $batch = ($this->preview)([['2026-10-14', '', '']]);
-    expect($batch->preview_data[0]['mark_leave'])->toBeTrue()->and($batch->preview_data[0]['shop_day']['kind'])->toBe('working');
+    expect($batch->preview_data[0]['mark_leave'])->toBeFalse()->and($batch->preview_data[0]['shop_day']['kind'])->toBe('working')
+        ->and($batch->preview_data[0]['row_colour'])->toBe('bg-rose-50');
     $this->special->update(['is_leave_enabled' => true, 'is_active' => false]);
     expect(app(HolidayService::class)->dayInfo('2026-10-14')['closed'])->toBeFalse();
 });
@@ -167,14 +171,14 @@ test('finalized payroll attendance cannot be changed by leave checkbox imports',
     expect(TechnicianAttendance::sole()->status)->toBe('Paid Leave')->and($batch->fresh()->skipped_rows)->toBe(1);
 });
 
-test('changing a closed weekday back to a working day refreshes its automatic paid-leave selection', function () {
+test('changing a closed weekday back to a working day refreshes its status to absent unless marked paid leave', function () {
     $batch = ($this->preview)([['2026-10-16', '', '']]);
     expect($batch->preview_data[0]['mark_leave'])->toBeFalse();
     SalarySetting::first()->update(['work_days' => HolidayService::DAYS]);
     $this->get(route('technicians.attendance.index', ['batch' => $batch->id, 'month' => '2026-10']))->assertOk()
-        ->assertViewHas('previewRows', fn ($rows) => $rows[0]['mark_leave'] === true && $rows[0]['shop_day']['kind'] === 'working');
+        ->assertViewHas('previewRows', fn ($rows) => $rows[0]['mark_leave'] === false && $rows[0]['shop_day']['kind'] === 'working' && $rows[0]['row_colour'] === 'bg-rose-50');
     $this->post(route('technicians.attendance.import.confirm', $batch))->assertRedirect()->assertSessionHasNoErrors();
-    expect(TechnicianAttendance::sole()->status)->toBe('Paid Leave')->and((float) TechnicianAttendance::sole()->deduction_amount)->toBe(0.0);
+    expect(TechnicianAttendance::sole()->status)->toBe('Absent')->and((float) TechnicianAttendance::sole()->deduction_amount)->toBe(1000.0);
 });
 
 test('a preview opened on a previous day must be reviewed again before automatic leave is imported', function () {

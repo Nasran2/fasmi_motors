@@ -66,9 +66,16 @@ class HolidayService
         $future = $row['date'] > $calendar['today'];
         $workExplicit = $row['work_choice_explicit'] ?? array_key_exists('mark_worked', $row);
         $markWorked = ! $future && ($workExplicit ? (bool) ($row['mark_worked'] ?? false) : ($info['closed'] && $hasPunch));
+        $sourceStatus = strtolower(trim((string) ($row['source_status'] ?? '')));
+        $sourceLeaveType = strtolower(trim((string) ($row['leave_type'] ?? '')));
+        $sourcePaidLeave = ! in_array($sourceLeaveType, ['', '-', '—', 'none', 'n/a', 'no pay', 'no pay leave', 'unpaid'], true)
+            || ((str_contains($sourceStatus, 'leave') || str_contains($sourceStatus, 'holiday'))
+                && ! str_contains($sourceStatus, 'no pay')
+                && ! str_contains($sourceStatus, 'unpaid')
+                && ! str_contains($sourceStatus, 'absent'));
         $explicit = $row['leave_choice_explicit'] ?? array_key_exists('mark_leave', $row);
         $markLeave = ! $info['closed'] && ! $hasPunch && ! $markWorked
-            && ($explicit ? (bool) $row['mark_leave'] : ! $future);
+            && ($explicit ? (bool) $row['mark_leave'] : $sourcePaidLeave);
 
         $absence = ! $info['closed'] && ! $hasPunch && ! $future && ! $markLeave && ! $markWorked;
         $colour = match (true) {
@@ -89,6 +96,6 @@ class HolidayService
             default => 'Absent · normal deduction',
         };
 
-        return array_merge($row, ['shop_day' => $info, 'mark_worked' => $markWorked, 'work_choice_explicit' => $workExplicit, 'mark_leave' => $markLeave, 'future_day' => $future, 'leave_choice_explicit' => $explicit, 'row_colour' => $colour, 'leave_note' => $note]);
+        return array_merge($row, ['shop_day' => $info, 'mark_worked' => $markWorked, 'work_choice_explicit' => $workExplicit, 'mark_leave' => $markLeave, 'default_paid_leave' => $sourcePaidLeave, 'future_day' => $future, 'leave_choice_explicit' => $explicit, 'row_colour' => $colour, 'leave_note' => $note]);
     }
 }

@@ -97,12 +97,80 @@
     </form>
     @endif
     <section class="panel overflow-hidden p-0">
+        @php
+            $holidayService = app(\App\Services\HolidayService::class);
+            $shopCalendar = $holidayService->calendar();
+        @endphp
         <div class="space-y-2 p-5"><h2 class="font-black">Daily attendance · Check-in &amp; check-out</h2><p class="text-sm text-slate-500">OT requires check-in at or before the staff’s scheduled start and an actual check-out after the scheduled closing grace period. For a 9:00 AM start, 9:00 is eligible; 9:01 is not. Payable OT uses the interval, amount and rounding rules saved with this calculation. Actual punch times are retained.</p>
         <p class="text-xs text-slate-500">{{ data_get($sheet->calculation_snapshot, 'attendance_records') !== null ? 'Attendance captured when this paysheet was calculated.' : 'Legacy paysheet: attendance times below are from current records; the saved salary amounts are unchanged.' }}</p></div>
-        <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-50"><tr><th class="p-3">Date</th><th class="p-3">Check-in</th><th class="p-3">Check-out</th><th class="p-3">Status</th><th class="p-3">Worked hours</th><th class="p-3">Payable OT minutes</th><th class="p-3">OT (LKR)</th><th class="p-3">Daily deduction before group conversion (LKR)</th></tr></thead><tbody>
+        <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-50 border-y border-slate-200 text-slate-600"><tr><th class="p-3 font-bold">Date</th><th class="p-3 font-bold">Check-in</th><th class="p-3 font-bold">Check-out</th><th class="p-3 font-bold">Status</th><th class="p-3 font-bold">Worked hours</th><th class="p-3 font-bold">Payable OT minutes</th><th class="p-3 font-bold">OT (LKR)</th><th class="p-3 font-bold">Daily deduction before group conversion (LKR)</th></tr></thead><tbody class="divide-y divide-slate-100">
         @foreach(\Carbon\CarbonPeriod::create($sheet->period_start, $sheet->period_end) as $day)
-            @php($row = $attendanceRows->get($day->toDateString()))
-            <tr class="border-t border-slate-100"><td class="p-3 whitespace-nowrap">{{ $day->format('d M Y') }}</td><td class="p-3 whitespace-nowrap">{{ !empty($row['in_time']) ? \Carbon\Carbon::parse($row['in_time'])->format('h:i A') : '—' }}</td><td class="p-3 whitespace-nowrap">{{ !empty($row['out_time']) ? \Carbon\Carbon::parse($row['out_time'])->format('h:i A') : '—' }}@if($row['is_auto_checkout'] ?? false)<span class="block text-xs text-blue-700">Auto checkout</span>@endif</td><td class="p-3">{{ $row['status'] ?? 'Not recorded' }}@if($row['is_manual_edit'] ?? false)<span class="block text-xs text-amber-700">Manual amount override</span>@endif</td><td class="p-3">{{ $row['working_hours'] ?? '—' }}</td><td class="p-3">{{ $row['ot_minutes'] ?? '—' }}@if(isset($row['actual_ot_minutes']))<span class="block text-xs text-slate-500">Actual: {{ $row['actual_ot_minutes'] }} min</span>@endif</td><td class="p-3">{{ $row ? number_format($row['ot_amount'], 2) : '—' }}</td><td class="p-3">{{ $row ? number_format($row['deduction_amount'], 2) : '—' }}</td></tr>
+            @php
+                $row = $attendanceRows->get($day->toDateString());
+                $statusText = $row['status'] ?? 'Not recorded';
+                $statusClass = match($statusText) {
+                    'Present', 'Early Leave', 'Auto Closed' => 'badge-sent',
+                    'Absent', 'No Pay Leave' => 'badge-failed',
+                    'Late' => 'bg-orange-50 text-orange-700 border border-orange-200',
+                    'Half Day', 'Morning Half Day', 'Evening Half Day' => 'bg-purple-50 text-purple-700 border border-purple-200',
+                    'Leave', 'Paid Leave' => 'bg-blue-50 text-blue-700 border border-blue-200',
+                    'Worked on Leave Day' => 'bg-teal-50 text-teal-700 border border-teal-200',
+                    default => 'bg-slate-100 text-slate-700 border border-slate-200'
+                };
+                $shopDay = $holidayService->dayInfo($day->toDateString(), $shopCalendar);
+                $rowClass = $shopDay['kind'] === 'special'
+                    ? 'bg-violet-50'
+                    : ($shopDay['kind'] === 'weekly'
+                        ? 'bg-sky-50'
+                        : (in_array($statusText, ['Absent', 'No Pay Leave'], true)
+                            ? 'bg-rose-50'
+                            : (in_array($statusText, ['Leave', 'Paid Leave'], true)
+                                ? 'bg-amber-50'
+                                : (in_array($statusText, ['Half Day', 'Morning Half Day', 'Evening Half Day'], true)
+                                    ? 'bg-purple-50/40'
+                                    : 'bg-white'))));
+                $otMinutes = (int) ($row['ot_minutes'] ?? 0);
+                $otAmount = (float) ($row['ot_amount'] ?? 0);
+                $deductionAmount = (float) ($row['deduction_amount'] ?? 0);
+            @endphp
+            <tr class="{{ $rowClass }} transition">
+                <td class="p-3 whitespace-nowrap font-mono font-medium text-slate-800">{{ $day->format('d M Y') }}@if($shopDay['closed'])<span class="mt-0.5 block text-[11px] font-sans font-semibold text-slate-600">{{ $shopDay['label'] }}</span>@endif</td>
+                <td class="p-3 whitespace-nowrap font-mono text-slate-600">{{ !empty($row['in_time']) ? \Carbon\Carbon::parse($row['in_time'])->format('h:i A') : '—' }}</td>
+                <td class="p-3 whitespace-nowrap font-mono text-slate-600">{{ !empty($row['out_time']) ? \Carbon\Carbon::parse($row['out_time'])->format('h:i A') : '—' }}@if($row['is_auto_checkout'] ?? false)<span class="block font-sans text-[11px] font-semibold text-blue-600">Auto checkout</span>@endif</td>
+                <td class="p-3 whitespace-nowrap">
+                    <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider {{ $statusClass }}">{{ $statusText }}</span>
+                    @if($row['is_manual_edit'] ?? false)<span class="mt-1 inline-block text-[9px] font-black bg-blue-100 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded uppercase">Manual override</span>@endif
+                </td>
+                <td class="p-3 font-mono {{ ($row['working_hours'] ?? 0) > 0 ? 'font-semibold text-slate-800' : 'text-slate-400' }}">{{ $row['working_hours'] ?? '—' }}</td>
+                <td class="p-3">
+                    @if($otMinutes > 0)
+                        <span class="font-mono font-bold text-green-600">{{ $otMinutes }}</span>
+                    @else
+                        <span class="text-slate-400">{{ $row['ot_minutes'] ?? '—' }}</span>
+                    @endif
+                    @if(isset($row['actual_ot_minutes']))
+                        <span class="block text-xs {{ (int) $row['actual_ot_minutes'] > 0 ? 'text-emerald-700 font-medium' : 'text-slate-500' }}">Actual: {{ $row['actual_ot_minutes'] }} min</span>
+                    @endif
+                </td>
+                <td class="p-3 whitespace-nowrap">
+                    @if(!$row)
+                        <span class="text-slate-400">—</span>
+                    @elseif($otAmount > 0)
+                        <span class="font-bold text-green-600">{{ number_format($otAmount, 2) }}</span>
+                    @else
+                        <span class="text-slate-400">0.00</span>
+                    @endif
+                </td>
+                <td class="p-3 whitespace-nowrap">
+                    @if(!$row)
+                        <span class="text-slate-400">—</span>
+                    @elseif($deductionAmount > 0)
+                        <span class="font-bold text-red-600">{{ number_format($deductionAmount, 2) }}</span>
+                    @else
+                        <span class="text-slate-400">0.00</span>
+                    @endif
+                </td>
+            </tr>
         @endforeach
         </tbody></table></div>
     </section>

@@ -1,6 +1,6 @@
 const weekDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export function attendanceImportState(date, checkIn, checkOut, calendar, explicitLeave = null, explicitWorked = null) {
+export function attendanceImportState(date, checkIn, checkOut, calendar, explicitLeave = null, explicitWorked = null, defaultPaidLeave = false) {
     const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
     const valid = parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
     const special = calendar.special_closed[date];
@@ -9,7 +9,7 @@ export function attendanceImportState(date, checkIn, checkOut, calendar, explici
     const hasPunch = Boolean(checkIn || checkOut);
     const future = date > calendar.today;
     const worked = Boolean(valid && !future && (explicitWorked === null ? closed && hasPunch : explicitWorked));
-    const checked = Boolean(valid && !closed && !hasPunch && !worked && (explicitLeave === null ? !future : explicitLeave));
+    const checked = Boolean(valid && !closed && !hasPunch && !worked && (explicitLeave === null ? defaultPaidLeave : explicitLeave));
     const absence = valid && !closed && !hasPunch && !future && !checked && !worked;
     const colour = worked && closed ? 'bg-emerald-50' : special ? 'bg-violet-50' : weekly ? 'bg-sky-50' : checked ? 'bg-amber-50' : absence ? 'bg-rose-50' : 'bg-white';
     const note = !valid ? 'Choose a valid date' : worked && closed ? 'Worked on shop-closed day · extra daily pay'
@@ -99,7 +99,9 @@ function initAttendanceImport() {
         const staff = row.querySelector('[data-import-technician]');
         const autoCheckout = row.querySelector('[data-auto-checkout]');
         const scheduledIn = row.querySelector('[data-schedule-in]');
+        const autoCheckinNote = row.querySelector('[data-auto-checkin-note]');
         const autoNote = row.querySelector('[data-auto-checkout-note]');
+        const defaultPaidLeave = row.dataset.defaultPaidLeave === '1';
         const scheduleLabel = row.querySelector('[data-schedule-label]');
         const label = row.querySelector('[data-shop-day-label]');
         const note = row.querySelector('[data-leave-note]');
@@ -123,7 +125,7 @@ function initAttendanceImport() {
             }
         };
         const update = () => {
-            const state = attendanceImportState(date.value, checkIn.value, checkOut.value, calendar, leaveChoice, workedChoice);
+            const state = attendanceImportState(date.value, checkIn.value, checkOut.value, calendar, leaveChoice, workedChoice, defaultPaidLeave);
             leave.checked = state.checked;
             leave.disabled = state.disabled;
             if (worked) {
@@ -134,6 +136,7 @@ function initAttendanceImport() {
             if (note) note.textContent = state.note;
             const times = schedule();
             if (scheduleLabel && times) scheduleLabel.textContent = `${times.mode === 'custom' ? 'Custom' : 'System'}: ${times.start.slice(0, 5)}–${times.end.slice(0, 5)}`;
+            if (autoCheckinNote) autoCheckinNote.hidden = scheduledIn?.value !== '1';
             if (autoNote) autoNote.hidden = autoCheckout?.value !== '1';
             row.classList.remove('bg-sky-50', 'bg-violet-50', 'bg-amber-50', 'bg-rose-50', 'bg-emerald-50', 'bg-white');
             row.classList.add(state.colour);
@@ -200,6 +203,14 @@ function initAttendanceImport() {
         });
         checkOut.addEventListener('input', () => {
             if (autoCheckout) autoCheckout.value = '0';
+            const times = schedule();
+            if (checkOut.value && !checkIn.value && times) {
+                checkIn.value = times.start.slice(0, 5);
+                if (scheduledIn) scheduledIn.value = '1';
+            } else if (!checkOut.value && scheduledIn?.value === '1' && !worked?.checked) {
+                checkIn.value = '';
+                scheduledIn.value = '0';
+            }
             workedChoice = null;
             leaveChoice = null;
             update();

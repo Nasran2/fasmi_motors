@@ -621,7 +621,12 @@
           Object.entries(fields).forEach(([id, key]) => {
             document.getElementById(id).value = ['working_hours', 'ot_amount', 'deduction_amount'].includes(key) ? Number(data[key]).toFixed(2) : data[key];
           });
-          if (data.is_auto_checkout) {
+          const autoCheckIn = !params.get('in_time') && params.get('out_time') && data.in_time;
+          if (data.is_auto_checkout && autoCheckIn) {
+            message.textContent = 'Auto-filled scheduled opening (' + data.in_time.slice(0, 5) + ') & closing (' + (data.out_time || '—').slice(0, 5) + '). Status: ' + data.status;
+          } else if (autoCheckIn) {
+            message.textContent = 'Auto-filled scheduled opening time (' + data.in_time.slice(0, 5) + '). Status: ' + data.status;
+          } else if (data.is_auto_checkout) {
             message.textContent = 'Auto-filled scheduled closing time (' + (data.out_time || '—').slice(0, 5) + '). Status: ' + data.status;
           } else {
             message.textContent = 'Calculated from the saved attendance rules. Status: ' + data.status;

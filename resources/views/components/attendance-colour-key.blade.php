@@ -7,5 +7,5 @@
         <span class="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-rose-800">Red · Absent / unpaid, normal deduction</span>
         <span class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700">White · Other attendance / future rows</span>
     </div>
-    <p class="text-xs text-slate-600"><strong>Not paid leave?</strong> Leave Check In and Check Out blank and uncheck Paid leave. The row becomes red and imports as Absent with the normal absence deduction. If the person worked, enter their actual times instead. Shop closed days are not personal leave. Forgot a fingerprint? Check Worked / fill times to fill missing staff schedule times and record normal attendance on a working day. On shop-closed days only, this earns extra daily pay; unchecking marks the closed day as Not Worked.</p>
+    <p class="text-xs text-slate-600"><strong>Missing punches?</strong> Leaving both Check In and Check Out blank on a working day defaults to <strong>Absent</strong> (red) with normal deduction, except <strong>Friday / weekly &amp; special shop-closed days</strong> (paid closed) and days checked as <strong>Paid leave</strong> (amber). If Check Out is recorded without Check In, Check In automatically uses the staff member’s opening time (system default or staff custom shift).</p>
 </div>

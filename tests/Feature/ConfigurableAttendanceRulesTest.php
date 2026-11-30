@@ -274,6 +274,55 @@ test('saving salary settings recalculates unlocked attendance records for OT eli
         ->and((float) $record->ot_amount)->toBe(100.0);
 });
 
+test('missing both punches marks working days absent, keeps Friday and paid leave free, and auto-fills missing check-in from staff opening time', function () {
+    $calculator = app(AttendanceCalculationService::class);
+
+    // 1. Working day with no in/out times => Absent
+    $workingAbsent = $calculator->calculateDailyAttendance($this->staff, '2026-11-21', 'Present', null, null);
+    expect($workingAbsent['status'])->toBe('Absent')
+        ->and((float) $workingAbsent['deduction_amount'])->toBe(1000.0);
+
+    // 2. Friday (weekly leave) with no in/out times => Weekly Leave (0 deduction)
+    $friday = $calculator->calculateDailyAttendance($this->staff, '2026-11-20', null, null, null);
+    expect($friday['status'])->toBe('Weekly Leave')
+        ->and((float) $friday['deduction_amount'])->toBe(0.0);
+
+    // 3. Explicit Paid Leave with no in/out times => Paid Leave (0 deduction)
+    $paidLeave = $calculator->calculateDailyAttendance($this->staff, '2026-11-24', 'Paid Leave', null, null);
+    expect($paidLeave['status'])->toBe('Paid Leave')
+        ->and((float) $paidLeave['deduction_amount'])->toBe(0.0);
+
+    // 4. Forgot check-in on default schedule => auto-selects default opening time (08:00:00)
+    $defaultCheckIn = $calculator->calculateDailyAttendance($this->staff, '2026-11-18', 'Present', null, '17:00');
+    expect($defaultCheckIn['in_time'])->toBe('08:00:00')
+        ->and($defaultCheckIn['status'])->toBe('Present')
+        ->and($defaultCheckIn['working_hours'])->toBe(9.0);
+
+    // 5. Forgot check-in on staff-specific schedule => auto-selects staff custom start time (09:00:00)
+    $this->staff->update(['work_schedule_mode' => 'custom', 'work_start_time' => '09:00', 'work_end_time' => '18:00']);
+    $customCheckIn = $calculator->calculateDailyAttendance($this->staff, '2026-11-19', null, null, '18:00');
+    expect($customCheckIn['in_time'])->toBe('09:00:00')
+        ->and($customCheckIn['status'])->toBe('Present')
+        ->and($customCheckIn['working_hours'])->toBe(9.0);
+
+    // 6. Attendance import preview auto-fills missing check-in from staff schedule and defaults empty working rows to Absent unless Paid Leave in file
+    $csv = implode("\n", [
+        'Person ID,Name,Date,Attendance Status,Check-In,Check-out',
+        'POLICY-1,Policy Staff,2026-11-16,Normal,,18:00',
+        'POLICY-1,Policy Staff,2026-11-17,Normal,,',
+        'POLICY-1,Policy Staff,2026-11-20,Normal,,',
+        'POLICY-1,Policy Staff,2026-11-23,Paid Leave,,',
+    ]);
+    $batch = app(AttendanceImportService::class)->preview(UploadedFile::fake()->createWithContent('auto-open.csv', $csv), auth()->id());
+    expect($batch->preview_data[0]['check_in'])->toBe('09:00:00')
+        ->and($batch->preview_data[0]['schedule_filled_in'])->toBeTrue()
+        ->and($batch->preview_data[1]['mark_leave'])->toBeFalse()
+        ->and($batch->preview_data[1]['row_colour'])->toBe('bg-rose-50')
+        ->and($batch->preview_data[2]['shop_day']['kind'])->toBe('weekly')
+        ->and($batch->preview_data[3]['mark_leave'])->toBeTrue()
+        ->and($batch->preview_data[3]['row_colour'])->toBe('bg-amber-50');
+});
+
 test('early leave charges 50 per 15-min interval before cutoff, converts 3 days to half day, and shows office-only details on slip', function () {
     $calculator = app(AttendanceCalculationService::class);
     foreach ([['16:01', 0.0], ['16:00', 50.0], ['15:46', 50.0], ['15:45', 100.0], ['15:31', 100.0], ['15:30', 150.0]] as [$out, $expected]) {

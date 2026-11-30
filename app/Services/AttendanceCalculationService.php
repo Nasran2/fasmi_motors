@@ -108,6 +108,11 @@ class AttendanceCalculationService
             }
         }
 
+        // If check-out is recorded without check-in, automatically use the staff member's opening time (system default or custom).
+        if (! $nonWorking && ! $in && $out) {
+            $in = $open->copy();
+        }
+
         // Apply auto checkout logic: if starting time is given, but outer time is missing
         if ($in && (! $out || ! empty($overrides['auto_filled_checkout']))) {
             $out = $close;
@@ -395,6 +400,38 @@ class AttendanceCalculationService
     private function normalizeStatus(?string $status, ?CarbonInterface $in, ?CarbonInterface $out, bool $isLeaveDay = false, ?string $leaveType = null, bool $isAutoCheckout = false): string
     {
         $status = strtolower(trim((string) $status));
+        if (! $in && ! $out) {
+            if ($isLeaveDay && $status !== 'worked on leave day') {
+                return $status === 'not worked' ? 'Not Worked' : ($leaveType ?? 'Leave');
+            }
+            if (in_array($status, ['half day', 'morning half day', 'evening half day'], true)) {
+                return ucwords($status);
+            }
+            if (str_contains($status, 'no shift')) {
+                return 'No Shift';
+            }
+            if (str_contains($status, 'leave') || str_contains($status, 'holiday')) {
+                if (str_contains($status, 'early')) {
+                    return 'Absent';
+                }
+                if (str_contains($status, 'no pay')) {
+                    return 'No Pay Leave';
+                }
+                if (str_contains($status, 'paid')) {
+                    return 'Paid Leave';
+                }
+                if (str_contains($status, 'holiday')) {
+                    return 'Holiday Leave';
+                }
+                if (str_contains($status, 'poya')) {
+                    return 'Poya Leave';
+                }
+
+                return 'Leave';
+            }
+
+            return 'Absent';
+        }
         // File/default statuses with a punch normalize to worked attendance.
         // Explicit absence and leave were already cleared before reaching this step.
         if ($in && ($status === 'normal' || empty($status))) {

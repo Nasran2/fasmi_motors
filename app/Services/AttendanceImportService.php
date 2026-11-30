@@ -90,6 +90,12 @@ class AttendanceImportService
                 continue;
             }
             $autoFilledCheckout = false;
+            $scheduleFilledIn = false;
+
+            if (! $checkIn && $checkOut) {
+                $checkIn = StaffWorkSchedule::resolve($technician)['start'];
+                $scheduleFilledIn = true;
+            }
 
             if ($checkIn && ! $checkOut) {
                 $checkOut = StaffWorkSchedule::resolve($technician)['end'];
@@ -108,6 +114,7 @@ class AttendanceImportService
                 'check_in' => $checkIn,
                 'check_out' => $checkOut,
                 'auto_filled_checkout' => $autoFilledCheckout,
+                'schedule_filled_in' => $scheduleFilledIn,
                 'break_minutes' => $this->minutes($this->cell($row, $columns, 'break')),
                 'leave_type' => $this->cell($row, $columns, 'leave type'),
                 'identity_warning' => $identityWarning,
@@ -218,7 +225,7 @@ class AttendanceImportService
             $row['auto_filled_checkout'] = false;
             $row['schedule_filled_in'] = false;
         } else {
-            if ($row['mark_worked'] && (empty($row['check_in']) || ! empty($row['schedule_filled_in']))) {
+            if (($row['mark_worked'] || ! empty($row['check_out'])) && (empty($row['check_in']) || ! empty($row['schedule_filled_in']))) {
                 $row['check_in'] = $schedule['start'];
                 $row['schedule_filled_in'] = true;
             }
