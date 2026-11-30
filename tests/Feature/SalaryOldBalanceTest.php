@@ -118,8 +118,8 @@ it('validates ownership outstanding amounts and stale drafts', function () {
     expect($next->fresh()->status)->toBe('Draft')->and(SalaryBalanceRecovery::count())->toBe(1);
 });
 
-it('still blocks excessive ordinary deductions and offers overpaid salary as an optional old balance', function () {
-    $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-10', 'other_deductions' => 70000])->assertSessionHasErrors();
+it('saves excessive ordinary deductions as debt and offers overpaid salary as an optional old balance', function () {
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-10', 'other_deductions' => 70000])->assertSessionHasNoErrors();
     $carry = TechnicianDeduction::create(['technician_id' => $this->staff->id, 'deduction_name' => 'Earlier salary overpayment',
         'amount' => 5000, 'source_type' => 'salary_overpayment', 'source_id' => 123, 'deduction_date' => '2026-10-01', 'status' => 'pending', 'created_by' => auth()->id()]);
     $sheet = ($this->save)(['technician_id' => $this->staff->id, 'month' => '2026-10', 'old_balance_installments' => [$carry->id => 1500], 'bike_installments' => [$this->plan->id => 0]]);

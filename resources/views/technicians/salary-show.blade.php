@@ -27,7 +27,7 @@
         <p class="mt-3 text-xs text-emerald-800">Worked on shop-closed days: {{ data_get($sheet->calculation_snapshot, 'earnings.worked_on_leave_days') }} day(s) × Rs. {{ number_format(data_get($sheet->calculation_snapshot, 'earnings.worked_on_leave_rate', 0), 2) }} = Rs. {{ number_format(data_get($sheet->calculation_snapshot, 'earnings.worked_on_leave_auto', 0), 2) }} extra pay.@if((float) data_get($sheet->calculation_snapshot, 'earnings.worked_on_leave_manual', 0) > 0) Manual supplement: Rs. {{ number_format(data_get($sheet->calculation_snapshot, 'earnings.worked_on_leave_manual', 0), 2) }}.@endif</p>
         @endif
         <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            @foreach(['Gross earnings' => $sheet->gross_salary, 'Total deductions' => $sheet->total_deductions, 'Net payable' => $sheet->net_payable, 'Paid so far' => $sheet->paid_amount, 'Remaining balance' => $sheet->balance_amount] as $label => $amount)
+            @foreach(['Gross earnings' => $sheet->gross_salary, 'Total deductions' => $sheet->total_deductions, 'Net salary balance' => $sheet->net_payable, 'Paid so far' => $sheet->paid_amount, ($sheet->balance_amount < 0 ? 'Staff owes shop' : 'Remaining balance') => $sheet->balance_amount] as $label => $amount)
             <div class="panel p-4">
                 <p class="text-xs font-bold text-slate-500">{{ $label }}</p>
                 <p class="mt-2 text-xl font-black">Rs. {{ number_format($amount, 2) }}</p>

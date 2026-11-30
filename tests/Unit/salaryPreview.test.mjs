@@ -41,10 +41,13 @@ test('removing an addition already included in the last server preview deducts i
     assert.equal(get('preview-net').textContent, 'Rs. 29,800.00');
 });
 
-test('deductions above adjusted gross block draft saving', () => {
+test('deductions above adjusted gross save a negative draft showing what staff owes', () => {
     const get = preview({addition: '100', deductions: ['30101']});
-    assert.equal(get('save-draft-btn').disabled, true);
-    assert.match(get('salary-save-alert').textContent, /deductions exceed/);
+    assert.equal(get('save-draft-btn').disabled, false);
+    assert.equal(get('preview-net').textContent, 'Rs. -1.00');
+    assert.equal(get('preview-balance-label').textContent, 'Staff owes shop');
+    assert.equal(get('preview-balance').textContent, 'Rs. -1.00');
+    assert.match(get('salary-save-alert').textContent, /Saving carries/);
 });
 
 
@@ -61,4 +64,12 @@ test('a skipped old balance does not reduce the current salary', () => {
     const get = preview({gross:30000, oldBalance:'50000', oldRequested:'0'});
     assert.equal(get('preview-net').textContent, 'Rs. 30,000.00');
     assert.equal(get('debt-remaining').textContent, 'Rs. 50,000.00');
+});
+
+test('new negative earnings add to existing outstanding debt without applying it twice', () => {
+    const get = preview({gross:50300, baseDeductions:56350, deductions:['56350'], oldBalance:'1000', oldRequested:'1000'});
+    assert.equal(get('preview-net').textContent, 'Rs. -6,050.00');
+    assert.equal(get('debt-deducted').textContent, 'Rs. 0.00');
+    assert.equal(get('debt-remaining').textContent, 'Rs. 7,050.00');
+    assert.equal(get('save-draft-btn').disabled, false);
 });

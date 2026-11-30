@@ -14,11 +14,12 @@
     <x-flash />
 
     {{-- Stats Cards --}}
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
       @foreach([
         ['Salary Payable', 'Rs. ' . number_format($stats['payable'], 2), 'text-slate-800'],
         ['Salary Paid', 'Rs. ' . number_format($stats['paid'], 2), 'text-green-600'],
         ['Salary Balance', 'Rs. ' . number_format($stats['balance'], 2), 'text-red-600'],
+        ['Negative salary balances · staff owes shop', 'Rs. ' . number_format($stats['staff_owed'], 2), 'text-red-600'],
         ['Employee EPF Contribution', 'Rs. ' . number_format($stats['employee_epf'], 2), 'text-blue-600'],
         ['Company EPF / ETF', 'Rs. ' . number_format($stats['company'], 2), 'text-slate-500']
       ] as [$label, $value, $colorClass])
@@ -136,7 +137,7 @@
         <div class="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4" aria-live="polite" aria-atomic="true">
           <div class="rounded-xl bg-emerald-50 p-4"><span class="block font-bold text-emerald-700">Gross salary</span><strong id="preview-gross" class="mt-1 block text-xl font-black tabular-nums text-emerald-800">Rs. 0.00</strong></div>
           <div class="rounded-xl bg-red-50 p-4"><span class="block font-bold text-red-700">Total deductions</span><strong id="preview-deductions" class="mt-1 block text-xl font-black tabular-nums text-red-800">Rs. 0.00</strong></div>
-          <div class="rounded-xl border border-slate-200 bg-white p-4"><span class="block font-bold text-slate-600">Net payable</span><strong id="preview-net" class="mt-1 block text-2xl font-black tabular-nums text-slate-900">Rs. 0.00</strong></div>
+          <div class="rounded-xl border border-slate-200 bg-white p-4"><span class="block font-bold text-slate-600">Net salary balance</span><strong id="preview-net" class="mt-1 block text-2xl font-black tabular-nums text-slate-900">Rs. 0.00</strong></div>
           <div class="rounded-xl border-2 border-red-300 bg-red-50 p-4"><span id="preview-balance-label" class="block font-bold text-red-700">Salary balance to pay</span><strong id="preview-balance" class="mt-1 block text-2xl font-black tabular-nums text-red-800">Rs. 0.00</strong></div>
         </div>
       </div>
@@ -400,7 +401,7 @@
         document.getElementById('debt-recovery-preview').classList.toggle('hidden', oldTotal + repairTotal <= 0);
         document.getElementById('debt-opening').textContent = salaryMoney((oldTotal + repairTotal) / 100);
         document.getElementById('debt-deducted').textContent = salaryMoney((appliedOld + appliedRepair) / 100);
-        document.getElementById('debt-remaining').textContent = salaryMoney((oldTotal + repairTotal - appliedOld - appliedRepair) / 100);
+        document.getElementById('debt-remaining').textContent = salaryMoney((oldTotal + repairTotal - appliedOld - appliedRepair + Math.max(0, -net)) / 100);
         document.getElementById('debt-shortfall').textContent = requested > gross - fixed
             ? `Salary after requested deductions: ${salaryMoney((gross - fixed - requested) / 100)}. Recovery is limited to this salary; the remaining debt carries forward.`
             : 'Other deductions are applied first, then old balances and repairs. Remaining debt is offered next month; choose the amount to deduct then.';
@@ -408,7 +409,7 @@
         const blocked = salaryPreviewData.existing_sheet_status && !(salaryPreviewData.existing_sheet_status === 'Draft' && salaryPreviewData.existing_sheet_can_replace);
         document.getElementById('save-draft-btn').disabled = salaryPreviewLoading || salaryPreviewFailed || invalid || Boolean(blocked);
         showSalarySaveAlert('salary-save-alert', invalid ? 'Cannot save: correct the highlighted deduction amounts.'
-            : net < 0 ? `This draft can be saved. Staff owes the shop ${salaryMoney(-net / 100)}. Finalizing carries this debt into the next salary month.` : '');
+            : net < 0 ? `This draft can be saved. Staff owes the shop ${salaryMoney(-net / 100)}. Saving carries this debt into the next salary month.` : '');
     }
 
     function loadSalaryPreview() {
@@ -746,7 +747,7 @@
         if (document.getElementById('salary-payment-choice').value === 'full') amountInput.value = balance.toFixed(2);
         document.getElementById('payment-balance-before').textContent = salaryMoney(balance);
         amountInput.dispatchEvent(new Event('input', {bubbles: true}));
-        document.getElementById('payment-repair-total').textContent = `Repair deduction applied Rs. ${Math.min(total, data.net_before_repairs).toFixed(2)} · Salary balance Rs. ${balance.toFixed(2)}${total > data.net_before_repairs ? ' · Unrecovered repair balance carries forward' : ''}`;
+        document.getElementById('payment-repair-total').textContent = `Repair deduction applied Rs. ${Math.min(total, Math.max(0, data.net_before_repairs)).toFixed(2)} · Salary balance Rs. ${balance.toFixed(2)}${data.net_before_repairs < 0 ? ' · Staff owes shop Rs. ' + (-data.net_before_repairs).toFixed(2) : ''}${total > Math.max(0, data.net_before_repairs) ? ' · Unrecovered repair balance carries forward' : ''}`;
         updatePaymentRequiredFields();
     }
 

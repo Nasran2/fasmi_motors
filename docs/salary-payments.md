@@ -1,5 +1,18 @@
 # Salary details, overtime and adjustments
 
+
+## Negative salary drafts and immediate carry-forward (30 November 2026)
+
+A salary can now be saved as a draft when ordinary deductions exceed earnings. For example, gross Rs. 50,300 minus deductions Rs. 56,350 saves a **Rs. -6,050 salary balance**, labelled **Staff owes shop**, with zero cash payable. The draft remains unpaid; no cash transaction is created. Actual cash overpayments remain separate from the salary shortfall.
+
+Saving the draft immediately creates one `salary_shortfall` debt linked to that paysheet. It becomes eligible on the first date of the next salary period. The next month's preview selects the outstanding amount automatically; enter 0 to skip it or select a smaller recovery. Actual recovery is capped at available salary and recorded only when that later paysheet is finalized. Any remainder stays on the same debt, without creating another debt for it.
+
+Staff History now shows **Balance owed to shop** across all months, including saved drafts, original debt, recovered amount and the balance still owed. A fully recovered source draft is not counted again. Salary lists, details and payslips distinguish staff debt from cash payable and retain the negative salary figure.
+
+Replacing, recalculating or adjusting a draft updates its linked debt. Deleting an unused draft removes that debt; adding earnings which clear the shortfall cancels it. Once a later finalized paysheet has recovered any of the debt, changing its amount or deleting/replacing its source is blocked until the recovery is reopened. Reopening the source retains the debt because saved drafts carry forward immediately.
+
+No schema migration or change to existing business records was required. Verification: all 37 negative-salary, old-balance and month-end feature cases passed (430 assertions), along with six salary-preview JavaScript cases. The build, Blade compilation, PHP syntax checks and formatting passed. A broader 82-case run passed 71 and reported 11 failures in funding fixtures, overtime amounts and older print/refresh expectations; that broader suite is not fully passing.
+
 ## Month-end salary periods (30 November 2026)
 
 The company default now runs from the previous month's last date through the current month's second-to-last date, inclusive. November 2026 is **31 October–29 November**; December is **30 November–30 December**. February and leap years use their actual month lengths. Exactly one date carries forward each month, with no gaps or duplicate attendance dates.
@@ -26,7 +39,7 @@ Overtime eligibility includes a check-in exactly at workshop opening time. With 
 
 In Salary Payments, save a draft and choose **View** to see the complete salary period with daily check-in/out times, status, worked hours, overtime and attendance deductions. New calculations capture attendance times with the salary snapshot. Legacy sheets without this snapshot show current attendance records with an explanatory note; their saved salary amounts are unchanged.
 
-Use **Add an earning or deduction** in View to enter multiple items, one at a time. A description is required; an additional note is optional. Descriptions and notes appear on the payslip. The generation form also accepts an initial described earning and named deductions with notes. Adjustments are available for drafts, finalized unpaid sheets and partial payments. Each is audited. They update salary totals without creating cash payments, changing paid amounts or reapplying advances, repair deductions or commissions. Deductions cannot exceed gross earnings or reduce net payable below salary already paid. Fully paid sheets do not accept these new adjustments.
+Use **Add an earning or deduction** in View to enter multiple items, one at a time. A description is required; an additional note is optional. Descriptions and notes appear on the payslip. The generation form also accepts an initial described earning and named deductions with notes. Adjustments are available for drafts, finalized unpaid sheets and partial payments. Each is audited. They update salary totals without creating cash payments, changing paid amounts or reapplying advances, repair deductions or commissions. Unpaid drafts and finalized unpaid sheets may have negative earnings after deductions, creating a linked salary debt. Adjustments on partially paid sheets cannot reduce net payable below salary already paid. Fully paid sheets do not accept these new adjustments.
 
 **View / Print Payslip** is available before payment and after partial/full payment. It shows status, paid amount and balance. Drafts are explicitly marked as drafts, and an unpaid/partial slip does not imply full payment.
 

@@ -93,7 +93,7 @@ it('rejects malformed adjustments without changing totals', function ($data, $ke
     [['type' => 'other', 'amount' => 10, 'description' => 'Test'], 'type'],
     [['type' => 'addition', 'amount' => -1, 'description' => 'Test'], 'amount'],
     [['type' => 'addition', 'amount' => 1.123, 'description' => 'Test'], 'amount'],
-    [['type' => 'deduction', 'amount' => 40000, 'description' => 'Test'], 'amount'],
+    [['type' => 'deduction', 'amount' => 1000000000000, 'description' => 'Test'], 'amount'],
 ]);
 
 it('requires a reason to refresh and keeps finalized and paid sheets locked for attendance', function () {

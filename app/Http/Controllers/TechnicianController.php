@@ -71,7 +71,7 @@ class TechnicianController extends Controller
                 'total' => Technician::count(),
                 'active' => Technician::where('active', true)->count(),
                 'present' => TechnicianAttendance::whereDate('date', today())->whereIn('status', ['Present', 'Late'])->count(),
-                'salary_pending' => TechnicianSalarySheet::whereIn('status', ['Draft', 'Finalized', 'Partially Paid'])->sum('balance_amount'),
+                'salary_pending' => TechnicianSalarySheet::whereIn('status', ['Draft', 'Finalized', 'Partially Paid'])->sum(DB::raw('GREATEST(balance_amount, 0)')),
                 'commission' => TechnicianCommission::where('earned_date', '>=', $month)->sum('amount'),
             ],
         ]);
@@ -717,9 +717,10 @@ class TechnicianController extends Controller
                 'label' => $activePeriodLabel,
             ],
             'stats' => [
-                'payable' => (clone $baseQuery)->sum('net_payable'),
+                'payable' => (clone $baseQuery)->sum(DB::raw('GREATEST(net_payable, 0)')),
                 'paid' => (clone $baseQuery)->sum('paid_amount'),
-                'balance' => (clone $baseQuery)->sum('balance_amount'),
+                'balance' => (clone $baseQuery)->sum(DB::raw('GREATEST(balance_amount, 0)')),
+                'staff_owed' => (clone $baseQuery)->sum(DB::raw('GREATEST(-balance_amount, 0)')),
                 'employee_epf' => (clone $baseQuery)->sum('epf_employee'),
                 'company' => (clone $baseQuery)->sum(DB::raw('epf_company+etf_company')),
                 'overpaid' => (clone $baseQuery)->sum('overpaid_amount'),
@@ -834,6 +835,7 @@ class TechnicianController extends Controller
                 if ($existing->status !== 'Draft' || $salaryCycle->sheetSalaryMonth($existing) !== $data['month']) {
                     throw ValidationException::withMessages(['month' => "Salary sheet {$existing->number} already covers this month or overlaps this period. Resolve that sheet before generating another salary."]);
                 }
+                app(SalaryBalanceService::class)->removeDraftShortfall($existing);
                 $existing->additions()->delete();
                 $existing->paymentDeductions()->delete();
                 TechnicianContribution::where('salary_sheet_id', $existing->id)->delete();
@@ -917,6 +919,7 @@ class TechnicianController extends Controller
                 'status' => 'Draft',
                 'created_by' => auth()->id(),
             ]);
+            app(SalaryBalanceService::class)->syncShortfall($sheet, auth()->id());
             TechnicianContribution::create([
                 'technician_id' => $technician->id,
                 'salary_sheet_id' => $sheet->id,
@@ -1059,6 +1062,7 @@ class TechnicianController extends Controller
             Technician::whereKey($sheet->technician_id)->lockForUpdate()->firstOrFail();
             $sheet = TechnicianSalarySheet::lockForUpdate()->findOrFail($sheet->id);
             abort_unless($sheet->status === 'Draft' && (float) $sheet->paid_amount === 0.0, 422, 'Only unpaid Draft salary sheets can be deleted.');
+            app(SalaryBalanceService::class)->removeDraftShortfall($sheet);
             TechnicianContribution::where('salary_sheet_id', $sheet->id)->delete();
             $sheet->additions()->delete();
             $sheet->paymentDeductions()->delete();
@@ -1439,7 +1443,7 @@ class TechnicianController extends Controller
             }
         }
 
-        return view('technicians.history', ['technicians' => $this->technicians(), 'technician' => $technician, 'historyPeriod' => $historyPeriod, 'workedJobs' => $workedJobs, 'financialHistory' => $financialHistory, 'jobCommissions' => $jobCommissions, 'workedJobsFrom' => $workedJobsFrom, 'workedJobsTo' => $workedJobsTo, 'auditLogs' => $technician ? AuditLog::where('auditable_type', $technician->getMorphClass())->where('auditable_id', $technician->id)->latest()->limit(50)->get() : collect()]);
+        return view('technicians.history', ['staffBalances' => $technician ? app(SalaryBalanceService::class)->profileBalances($technician->id) : null, 'technicians' => $this->technicians(), 'technician' => $technician, 'historyPeriod' => $historyPeriod, 'workedJobs' => $workedJobs, 'financialHistory' => $financialHistory, 'jobCommissions' => $jobCommissions, 'workedJobsFrom' => $workedJobsFrom, 'workedJobsTo' => $workedJobsTo, 'auditLogs' => $technician ? AuditLog::where('auditable_type', $technician->getMorphClass())->where('auditable_id', $technician->id)->latest()->limit(50)->get() : collect()]);
     }
 
     private function technicians()

@@ -161,7 +161,6 @@ class SalaryBalanceService
             $recovery->delete();
         }
         $own?->delete();
-        $shortfall?->delete();
     }
 
     public function syncShortfall(TechnicianSalarySheet $sheet, ?int $userId): void
@@ -195,11 +194,23 @@ class SalaryBalanceService
     {
         $confirmed = TechnicianDeduction::where('technician_id', $staffId)->whereIn('source_type', self::SOURCES)
             ->where('status', 'pending')->whereColumn('amount', '>', 'recovered_amount')->orderBy('deduction_date')->get();
-        $drafts = TechnicianSalarySheet::where('technician_id', $staffId)->where('status', 'Draft')->where('net_payable', '<', 0)->orderBy('period_end')->get();
+        $drafts = TechnicianSalarySheet::where('technician_id', $staffId)->where('status', 'Draft')->where('net_payable', '<', 0)
+            ->whereNotIn('id', TechnicianDeduction::where('technician_id', $staffId)->where('source_type', 'salary_shortfall')->whereNotNull('source_id')->select('source_id'))
+            ->orderBy('period_end')->get();
         $confirmedTotal = round((float) $confirmed->sum(fn ($row) => (float) $row->amount - (float) $row->recovered_amount), 2);
         $draftTotal = round((float) $drafts->sum(fn ($sheet) => $sheet->salary_shortfall), 2);
 
         return ['confirmed' => $confirmed, 'drafts' => $drafts, 'confirmed_total' => $confirmedTotal,
             'draft_total' => $draftTotal, 'total' => round($confirmedTotal + $draftTotal, 2)];
+    }
+
+    public function removeDraftShortfall(TechnicianSalarySheet $sheet): void
+    {
+        $carry = TechnicianDeduction::where('technician_id', $sheet->technician_id)
+            ->where('source_type', 'salary_shortfall')->where('source_id', $sheet->id)->lockForUpdate()->first();
+        if ($carry && (float) $carry->recovered_amount > 0) {
+            throw ValidationException::withMessages(['month' => 'A later paysheet recovered this draft salary debt. Reopen that later paysheet before replacing or deleting this draft.']);
+        }
+        $carry?->delete();
     }
 }

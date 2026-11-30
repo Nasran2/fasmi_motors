@@ -344,7 +344,7 @@
         }
         if ((float) abs($sheet->balance_amount) > 0) {
             $bottomCards[] = [
-                'label' => $sheet->balance_amount < 0 ? 'Overpaid' : 'Balance to pay',
+                'label' => $sheet->balance_amount < 0 ? 'Staff owes shop' : 'Balance to pay',
                 'amount' => abs($sheet->balance_amount),
                 'bg' => 'bg-red-50',
                 'border' => 'border-red-100',
@@ -367,13 +367,13 @@
     @endif
 
     <div class="salary-net-pay mt-6 flex flex-col sm:flex-row items-center justify-between rounded-2xl bg-[#0b2447] p-6 text-white shadow-lg">
-        <span class="text-sm font-bold uppercase tracking-widest text-slate-300">Net Salary Payable</span>
+        <span class="text-sm font-bold uppercase tracking-widest text-slate-300">{{ $sheet->net_payable < 0 ? 'Salary balance · staff owes shop' : 'Net Salary Payable' }}</span>
         <strong class="text-4xl tracking-tight mt-2 sm:mt-0 text-emerald-400">Rs. {{ number_format($sheet->net_payable,2) }}</strong>
     </div>
 
     <div class="salary-payment-summary mt-4 grid grid-cols-2 gap-4 rounded-xl border border-slate-200 p-4 text-sm">
         <p>Paid so far <strong class="block">Rs. {{ number_format($sheet->paid_amount, 2) }}</strong></p>
-        <p>{{ $sheet->balance_amount < 0 ? 'Overpaid' : 'Remaining balance' }} <strong class="block">Rs. {{ number_format(abs($sheet->balance_amount), 2) }}</strong></p>
+        <p>{{ $sheet->balance_amount < 0 ? 'Staff owes shop' : 'Remaining balance' }} <strong class="block">Rs. {{ number_format(abs($sheet->balance_amount), 2) }}</strong></p>
     </div>
     @if($sheet->status === 'Draft')<p class="mt-3 text-sm font-bold text-amber-800">Draft payslip — calculation is not finalized and no payment is confirmed by this slip.</p>@elseif($sheet->status !== 'Paid')<p class="mt-3 text-sm font-bold text-amber-800">{{ $sheet->status }} — this payslip does not confirm full payment.</p>@endif
 

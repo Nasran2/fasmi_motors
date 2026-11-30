@@ -477,6 +477,7 @@ class SalaryCalculationService
             'deductions' => round($total - (float) $sheet->epf_employee, 2), 'total_deductions' => $total,
             'net_payable' => $net, 'balance_amount' => $net, 'calculation_snapshot' => $snapshot,
         ]);
+        app(SalaryBalanceService::class)->syncShortfall($sheet, auth()->id());
 
         return $sheet->fresh();
     }
