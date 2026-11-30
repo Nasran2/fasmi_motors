@@ -191,12 +191,17 @@ class AttendanceCalculationService
             }
         }
 
-        $result['is_ot_eligible'] = ! $result['is_auto_checkout'] && $this->calculateOTEligibility($in, $out, $open, $close, (int) $settings->ot_grace_minutes_after_closing);
+        $inMinute = $in->copy()->startOfMinute();
+        $outMinute = $out->copy()->startOfMinute();
+        $openMinute = $open->copy()->startOfMinute();
+        $closeMinute = $close->copy()->startOfMinute();
+
+        $result['is_ot_eligible'] = ! $result['is_auto_checkout'] && $this->calculateOTEligibility($inMinute, $outMinute, $openMinute, $closeMinute, (int) $settings->ot_grace_minutes_after_closing);
         if ($settings->ot_round_method === 'Started interval' && (int) $settings->ot_grace_minutes_after_closing === 0) {
-            $result['is_ot_eligible'] = ! $result['is_auto_checkout'] && $in->lte($open) && $out->gte($close);
+            $result['is_ot_eligible'] = ! $result['is_auto_checkout'] && $inMinute->lte($openMinute) && $outMinute->gte($closeMinute);
         }
         if ($settings->enable_ot && $result['is_ot_eligible']) {
-            $result['actual_ot_minutes'] = $this->calculateOTMinutes($out, $close);
+            $result['actual_ot_minutes'] = $this->calculateOTMinutes($outMinute, $closeMinute);
             $result['ot_minutes'] = $this->payableOTMinutes($result['actual_ot_minutes'], $settings);
             $result['ot_hours'] = round($result['ot_minutes'] / 60, 2);
             $result['ot_amount'] = $this->calculateOTAmount($technician, $result['ot_minutes'], $settings);
@@ -231,12 +236,13 @@ class AttendanceCalculationService
 
     public function calculateOTEligibility(CarbonInterface $checkIn, CarbonInterface $checkOut, CarbonInterface $opening, CarbonInterface $closing, int $graceMinutes): bool
     {
-        return $checkIn->lte($opening) && $checkOut->gt($closing->copy()->addMinutes($graceMinutes));
+        return $checkIn->copy()->startOfMinute()->lte($opening->copy()->startOfMinute())
+            && $checkOut->copy()->startOfMinute()->gt($closing->copy()->startOfMinute()->addMinutes($graceMinutes));
     }
 
     public function calculateOTMinutes(CarbonInterface $checkOut, CarbonInterface $closing): int
     {
-        return max(0, (int) floor(($checkOut->getTimestamp() - $closing->getTimestamp()) / 60));
+        return max(0, (int) floor(($checkOut->copy()->startOfMinute()->getTimestamp() - $closing->copy()->startOfMinute()->getTimestamp()) / 60));
     }
 
     public function payableOTMinutes(int $actualMinutes, ?SalarySetting $settings = null): int

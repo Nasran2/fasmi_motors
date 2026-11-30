@@ -11,6 +11,8 @@ use App\Models\Setting;
 use App\Models\SmsLog;
 use App\Models\SmsSetting;
 use App\Models\Store;
+use App\Models\TechnicianAttendance;
+use App\Services\AttendanceRecalculationService;
 use App\Services\DatabaseBackupService;
 use App\Services\HolidayService;
 use App\Services\Sms\TextitSmsService;
@@ -199,9 +201,20 @@ class SettingController extends Controller
                 OtSlabRule::whereNotIn('id', $keepIds)->delete();
             });
 
+            $recalculated = app(AttendanceRecalculationService::class)->run(
+                TechnicianAttendance::query()->whereHas('technician'),
+                'Updated automatically after Salary & Attendance settings save'
+            );
+            $recalcCount = $recalculated['recalculated'] + $recalculated['manual'];
+
             $this->audit('Updated Salary Settings', 'Updated technician payroll rules and OT slabs', $oldVal, $newVal);
 
-            return back()->with('success', 'Technician Attendance & Salary settings saved successfully.');
+            $message = 'Technician Attendance & Salary settings saved successfully.';
+            if ($recalcCount > 0) {
+                $message .= " Recalculated {$recalcCount} unlocked attendance record(s) (open Draft paysheets can use Refresh Attendance & OT).";
+            }
+
+            return back()->with('success', $message);
         }
 
         if ($group === 'invoice') {

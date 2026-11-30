@@ -220,3 +220,55 @@ test('late and early counters stay separate and use the staff fees for remainder
         ->and($preview['half_day_deduction'])->toBe(500.0)
         ->and($preview['attendance']['timing_half_day_penalties'][0]['waived_fees'])->toBe(225.0);
 });
+
+test('arrival within opening minute including seconds qualifies for 15-minute interval OT while 08:01 gets zero', function () {
+    $calculator = app(AttendanceCalculationService::class);
+    $onTimeSeconds = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '08:00:45', '17:23:00');
+    expect($onTimeSeconds['is_ot_eligible'])->toBeTrue()
+        ->and($onTimeSeconds['actual_ot_minutes'])->toBe(23)
+        ->and($onTimeSeconds['ot_minutes'])->toBe(30)
+        ->and((float) $onTimeSeconds['ot_amount'])->toBe(100.0);
+
+    $early = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '07:55:00', '17:09:00');
+    expect($early['is_ot_eligible'])->toBeTrue()
+        ->and($early['ot_minutes'])->toBe(15)
+        ->and((float) $early['ot_amount'])->toBe(50.0);
+
+    $lateOneMinute = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, '08:01:00', '17:23:00');
+    expect($lateOneMinute['is_ot_eligible'])->toBeFalse()
+        ->and((float) $lateOneMinute['ot_amount'])->toBe(0.0);
+});
+
+test('saving salary settings recalculates unlocked attendance records for OT eligibility', function () {
+    $this->settings->update(['opening_time' => '07:59 AM']);
+    $this->post(route('technicians.attendance.store'), [
+        'technician_id' => $this->staff->id,
+        'date' => '2026-11-17',
+        'status' => 'Present',
+        'in_time' => '08:00',
+        'out_time' => '17:23',
+    ])->assertSessionHasNoErrors();
+
+    $record = TechnicianAttendance::firstOrFail();
+    expect($record->is_ot_eligible)->toBeFalse()->and((float) $record->ot_amount)->toBe(0.0);
+
+    $data = $this->settings->fresh()->toArray();
+    unset($data['id'], $data['created_at'], $data['updated_at']);
+    $data = array_replace($data, [
+        'group' => 'salary',
+        'salary_cycle_mode' => 'normal_calendar',
+        'slip_paper_size' => 'A4',
+        'opening_time' => '08:00 AM',
+        'work_days' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Saturday', 'Sunday'],
+    ]);
+
+    $this->post(route('system-settings.save'), $data)
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('success');
+
+    $record->refresh();
+    expect($record->is_ot_eligible)->toBeTrue()
+        ->and($record->actual_ot_minutes)->toBe(23)
+        ->and($record->ot_minutes)->toBe(30)
+        ->and((float) $record->ot_amount)->toBe(100.0);
+});
