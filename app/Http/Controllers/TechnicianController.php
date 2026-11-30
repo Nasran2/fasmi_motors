@@ -23,6 +23,7 @@ use App\Services\AccountService;
 use App\Services\AttendanceCalculationService;
 use App\Services\AttendanceImportService;
 use App\Services\AttendanceRecalculationService;
+use App\Services\AttendanceTimingPenaltyService;
 use App\Services\HolidayService;
 use App\Services\JobCommissionService;
 use App\Services\OutgoingFundingService;
@@ -155,17 +156,46 @@ class TechnicianController extends Controller
         $calendarVersion = $calendarService->calendarVersion();
         $specialClosures = HolidayDate::whereBetween('holiday_date', [$from->copy()->startOfMonth(), $to->copy()->endOfMonth()])->where('is_active', true)->where('is_leave_enabled', true)->orderBy('holiday_date')->get();
         $recentBatches = AttendanceImportBatch::with('importer')->latest()->limit(8)->get();
+        $salarySettings = SalarySetting::firstOrCreate([])->refresh();
+
+        $allFilteredRecords = (clone $query)->with('technician')->get();
+        $closedDatesMap = [];
+        foreach (\Carbon\CarbonPeriod::create($from, $to) as $day) {
+            $dayKey = $day->toDateString();
+            if ($calendarService->dayInfo($dayKey, $shopCalendar)['closed']) {
+                $closedDatesMap[$dayKey] = true;
+            }
+        }
+        $timingService = app(AttendanceTimingPenaltyService::class);
+        $convertedHalfDays = 0;
+        foreach ($allFilteredRecords->groupBy('technician_id') as $techRecords) {
+            $tech = $techRecords->first()?->technician;
+            if (! $tech) {
+                continue;
+            }
+            $convertedHalfDays += count($timingService->summarize($tech, $techRecords, $closedDatesMap, $salarySettings)['penalties']);
+        }
+        $explicitHalfDays = $allFilteredRecords->whereIn('status', AttendanceCalculationService::HALF_DAY_STATUSES)->count();
 
         return view('technicians.attendance', [
             'records' => $records, 'technicians' => $this->technicians(), 'date' => $date, 'from' => $from, 'to' => $to,
             'staffSchedules' => $staffSchedules, 'scheduleVersion' => $scheduleVersion, 'previewBatch' => $batch, 'previewRows' => $previewRows, 'shopCalendar' => $shopCalendar, 'calendarVersion' => $calendarVersion, 'specialClosures' => $specialClosures, 'recentBatches' => $recentBatches,
-            'salarySettings' => SalarySetting::firstOrCreate([])->refresh(), 'otSlabs' => OtSlabRule::where('status', 'Active')->orderBy('from_minutes')->get(),
+            'salarySettings' => $salarySettings, 'otSlabs' => OtSlabRule::where('status', 'Active')->orderBy('from_minutes')->get(),
             'stats' => [
-                'present' => (clone $query)->whereIn('status', $presentStatuses)->count(),
-                'absent' => (clone $query)->whereIn('status', ['Absent', 'No Pay Leave'])->count(),
-                'late' => (clone $query)->where('late_minutes', '>', 0)->count(),
-                'leave' => (clone $query)->whereIn('status', ['Leave', 'Paid Leave'])->count(),
-                'ot' => (clone $query)->sum('ot_hours'),
+                'present' => $allFilteredRecords->whereIn('status', $presentStatuses)->count(),
+                'absent' => $allFilteredRecords->whereIn('status', ['Absent', 'No Pay Leave'])->count(),
+                'late' => $allFilteredRecords->where('late_minutes', '>', 0)->count(),
+                'early_leave' => $allFilteredRecords->where('early_leave_minutes', '>', 0)->count(),
+                'half_days' => $explicitHalfDays + $convertedHalfDays,
+                'explicit_half_days' => $explicitHalfDays,
+                'converted_half_days' => $convertedHalfDays,
+                'leave' => $allFilteredRecords->whereIn('status', ['Leave', 'Paid Leave'])->count(),
+                'holidays' => $allFilteredRecords->filter(fn ($r) => in_array($r->leave_type, ['Public Holiday', 'Poya Holiday', 'Custom Holiday'], true) || in_array($r->status, ['Holiday', 'Holiday Leave', 'Poya Leave'], true))->count(),
+                'worked_on_leave' => $allFilteredRecords->filter(fn ($r) => $r->worked_on_leave_day || $r->status === 'Worked on Leave Day')->count(),
+                'worked_hours' => round((float) $allFilteredRecords->sum('working_minutes') / 60, 2),
+                'ot' => $allFilteredRecords->sum('ot_hours'),
+                'auto_checkin' => $allFilteredRecords->where('is_auto_checkin', true)->count(),
+                'auto_checkout' => $allFilteredRecords->where('is_auto_checkout', true)->count(),
             ],
         ]);
     }

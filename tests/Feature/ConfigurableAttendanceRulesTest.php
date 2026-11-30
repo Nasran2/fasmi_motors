@@ -328,7 +328,12 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
     $this->post(route('technicians.attendance.import.confirm', $batch))->assertRedirect()->assertSessionHasNoErrors();
     $this->get(route('technicians.attendance.index', ['month' => '2026-11', 'technician' => $this->staff->id]))
         ->assertOk()
-        ->assertSeeText('Auto (scheduled open)');
+        ->assertSeeText('Auto (scheduled open)')
+        ->assertSeeText('Holidays (filtered)')
+        ->assertSeeText('Half days (filtered)')
+        ->assertSeeText('Early leave (filtered)')
+        ->assertSeeText('Auto check-in (filtered)')
+        ->assertSeeText('Auto checkout (filtered)');
 
     $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
     $sheet = TechnicianSalarySheet::latest('id')->firstOrFail();

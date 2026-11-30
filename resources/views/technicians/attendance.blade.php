@@ -108,17 +108,32 @@
     @endif
 
     {{-- Stats Summary --}}
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div class="grid gap-3 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-6">
+      @php
+        $halfDayNote = ($stats['converted_half_days'] ?? 0) > 0
+          ? ($stats['explicit_half_days'] ?? 0).' marked · '.($stats['converted_half_days'] ?? 0).' from late/early'
+          : null;
+      @endphp
       @foreach([
-        ['Present (filtered)', $stats['present'], 'text-green-600'],
-        ['Absent / unpaid (filtered)', $stats['absent'], 'text-red-600'],
-        ['Late (filtered)', $stats['late'], 'text-orange-500'],
-        ['Paid leave (filtered)', $stats['leave'], 'text-blue-600'],
-        ['OT hours (filtered)', number_format($stats['ot'], 2), 'text-slate-800']
-      ] as [$label, $value, $colorClass])
-      <article class="panel bg-white border border-slate-200 rounded-xl p-5 shadow-sm relative overflow-hidden">
+        ['Present (filtered)', $stats['present'], 'text-green-600', null],
+        ['Absent / unpaid (filtered)', $stats['absent'], 'text-red-600', null],
+        ['Paid leave (filtered)', $stats['leave'], 'text-blue-600', null],
+        ['Holidays (filtered)', $stats['holidays'] ?? 0, 'text-violet-600', null],
+        ['Half days (filtered)', $stats['half_days'] ?? 0, 'text-purple-600', $halfDayNote],
+        ['Late days (filtered)', $stats['late'], 'text-orange-500', null],
+        ['Early leave (filtered)', $stats['early_leave'] ?? 0, 'text-amber-600', null],
+        ['Worked on leave (filtered)', $stats['worked_on_leave'] ?? 0, 'text-teal-600', null],
+        ['Worked hours (filtered)', number_format((float) ($stats['worked_hours'] ?? 0), 2), 'text-slate-800', null],
+        ['OT hours (filtered)', number_format((float) $stats['ot'], 2), 'text-emerald-700', null],
+        ['Auto check-in (filtered)', $stats['auto_checkin'] ?? 0, 'text-sky-700', null],
+        ['Auto checkout (filtered)', $stats['auto_checkout'] ?? 0, 'text-indigo-700', null],
+      ] as [$label, $value, $colorClass, $subNote])
+      <article class="panel bg-white border border-slate-200 rounded-xl p-4 shadow-sm relative overflow-hidden">
         <p class="text-xs font-bold text-slate-500">{{ $label }}</p>
-        <p class="mt-2 text-2xl font-black {{ $colorClass }}">{{ $value }}</p>
+        <p class="mt-1.5 text-2xl font-black {{ $colorClass }}">{{ $value }}</p>
+        @if($subNote)
+          <p class="mt-0.5 text-[10px] font-semibold text-purple-600">{{ $subNote }}</p>
+        @endif
       </article>
       @endforeach
     </div>
