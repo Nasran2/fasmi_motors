@@ -254,18 +254,15 @@ class AttendanceCalculationService
     public function lateIntervalFee(CarbonInterface $checkIn, CarbonInterface $lateCutoff, CarbonInterface $halfDayCutoff, float $baseFee, SalarySetting $settings): float
     {
         $inMinute = $checkIn->copy()->startOfMinute();
-        if ($inMinute->lt($lateCutoff->copy()->startOfMinute())) {
+        $lateCutoffMinute = $lateCutoff->copy()->startOfMinute();
+        if ($inMinute->lt($lateCutoffMinute)) {
             return 0.0;
         }
-        $halfDayCutoffMinute = $halfDayCutoff->copy()->startOfMinute();
-        if ($inMinute->lte($halfDayCutoffMinute)) {
-            return round($baseFee, 2);
-        }
-        $minutesPastHalfDayCutoff = max(1, (int) floor(($inMinute->getTimestamp() - $halfDayCutoffMinute->getTimestamp()) / 60));
+        $minutesPastCutoff = max(0, (int) floor(($inMinute->getTimestamp() - $lateCutoffMinute->getTimestamp()) / 60));
         $interval = max(1, (int) ($settings->late_interval_minutes ?: 15));
-        $extraIntervals = (int) ceil($minutesPastHalfDayCutoff / $interval);
+        $intervals = max(1, (int) ceil($minutesPastCutoff / $interval));
 
-        return round($baseFee * (1 + $extraIntervals), 2);
+        return round($intervals * $baseFee, 2);
     }
 
     public function calculateEarlyLeaveMinutes(CarbonInterface $checkOut, CarbonInterface $closing, int $graceMinutes): int

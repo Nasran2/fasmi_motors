@@ -56,12 +56,12 @@
 
         {{-- Section 1B: Salary Month Calculation Rule --}}
         @php
-          $cycleBadgeClass = $salaryCycleSetting->salary_cycle_mode === 'month_end'
-            ? 'bg-emerald-100 text-emerald-700'
-            : ($salaryCycleSetting->isCustomCutoffActive() ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600');
-          $cycleBadgeLabel = $salaryCycleSetting->salary_cycle_mode === 'month_end'
-            ? 'Month-End Cycle'
-            : ($salaryCycleSetting->isCustomCutoffActive() ? 'Custom ON' : 'Calendar Month');
+        $cycleBadgeClass = $salaryCycleSetting->salary_cycle_mode === 'month_end'
+        ? 'bg-emerald-100 text-emerald-700'
+        : ($salaryCycleSetting->isCustomCutoffActive() ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600');
+        $cycleBadgeLabel = $salaryCycleSetting->salary_cycle_mode === 'month_end'
+        ? 'Month-End Cycle'
+        : ($salaryCycleSetting->isCustomCutoffActive() ? 'Custom ON' : 'Calendar Month');
         @endphp
         <div class="panel bg-white border border-red-100 rounded-xl p-6 space-y-4 shadow-sm">
           <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
@@ -174,12 +174,12 @@
             <div>
               <label class="label">Late threshold: minutes after staff start</label>
               <input type="number" name="late_grace_minutes" min="0" max="1439" value="{{ $salarySetting->late_grace_minutes }}" class="w-full">
-              <p class="mt-1 text-xs text-slate-500">Default 15 min (08:15 AM for 08:00 AM start; 09:15 AM for 09:00 AM start) starts the flat Rs. 50 charge.</p>
+              <p class="mt-1 text-xs text-slate-500">Default 15 min (08:15 AM for 08:00 AM start; 09:15 AM for 09:00 AM start) starts the 15-minute late fee slabs.</p>
             </div>
             <div>
               <label class="label">Late half-day threshold (minutes after staff start)</label>
               <input type="number" name="late_half_day_grace_minutes" min="0" max="1439" required value="{{ old('late_half_day_grace_minutes', $salarySetting->late_half_day_grace_minutes ?? 60) }}" class="w-full">
-              <p class="mt-1 text-xs text-slate-500">Default 60 min (1 hour): with 08:00 AM start, 08:15–09:00 AM keeps the Rs. 50 charge only; arrivals strictly after 09:00 AM (09:01 AM+, or 10:01 AM+ for 09:00 AM start) escalate every 15 min and count toward half days.</p>
+              <p class="mt-1 text-xs text-slate-500">Default 60 min (1 hour): with 08:00 AM start, 08:15–09:00 AM charges the 15-min interval fees without counting toward half days; strictly after 09:00 AM (09:01 AM+, or 10:01 AM+ for 09:00 AM start) counts toward half days.</p>
             </div>
             <div>
               <label class="label">Late Deduction Type</label>
@@ -194,14 +194,14 @@
               <input type="number" step="0.01" name="late_deduction_amount" value="{{ $salarySetting->late_deduction_amount }}" class="w-full">
             </div>
             <div>
-              <label class="label">Late interval after half-day threshold (minutes)</label>
+              <label class="label">Late interval (minutes)</label>
               <input type="number" name="late_interval_minutes" min="1" max="1440" required value="{{ old('late_interval_minutes', $salarySetting->late_interval_minutes ?? 15) }}" class="w-full">
-              <p class="mt-1 text-xs text-slate-500">Default 15 min: with 08:00 AM start, 08:15–09:00 AM = Rs. 50, 09:01–09:15 AM = Rs. 100, 09:16–09:30 AM = Rs. 150.</p>
+              <p class="mt-1 text-xs text-slate-500">Default 15 min: 08:15–08:30 AM = Rs. 50, 08:31–08:45 AM = Rs. 100, 08:46–09:00 AM = Rs. 150, 09:01–09:15 AM = Rs. 200.</p>
             </div>
             <div>
               <label class="label">Late arrivals per half-day deduction (after threshold)</label>
               <input type="number" name="late_occurrences_per_half_day" min="1" max="1000" required value="{{ old('late_occurrences_per_half_day', $salarySetting->late_occurrences_per_half_day) }}" class="w-full">
-              <p class="mt-1 text-xs text-slate-500">Default 3: every 3 late arrivals strictly after 09:00 AM (or staff opening + threshold) convert into 1 half day with those 3 fees removed; 08:15–09:00 AM arrivals always stay at Rs. 50.</p>
+              <p class="mt-1 text-xs text-slate-500">Default 3: every 3 late arrivals strictly after 09:00 AM (or staff opening + threshold) convert into 1 half day with their fees removed; 08:15–09:00 AM fees remain payable.</p>
             </div>
             <div class="pt-6">
               <label class="flex items-center gap-2 cursor-pointer select-none">
