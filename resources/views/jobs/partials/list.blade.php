@@ -21,7 +21,7 @@
             @php($combinedDue = ($collectible ? (float) $j->invoice->due_amount : 0) + App\Support\PreviousCustomerBalance::total($olderBalances))
             @php($isJobCancelled = $j->status === 'Cancelled')
             <tr class="{{ $isJobCancelled ? 'bg-rose-50/50 text-slate-400 opacity-70' : '' }}">
-                <td><a href="{{ route('jobs.show', $j) }}" class="font-semibold {{ $isJobCancelled ? 'line-through text-rose-600' : 'text-emerald-600' }}">{{ $j->number }}</a><br><span class="text-xs {{ $isJobCancelled ? 'line-through text-slate-400' : '' }}">{{ $j->created_at->format('d M Y') }}
+                <td><a href="{{ route('jobs.show', $j) }}" class="font-semibold {{ $isJobCancelled ? 'line-through text-rose-600' : 'text-emerald-600' }}">{{ $j->number }}</a><br><span class="text-xs {{ $isJobCancelled ? 'line-through text-slate-400' : '' }}">{{ ($j->bill_date ?? $j->invoice?->bill_date ?? $j->created_at)->format('d M Y') }}
                     @if($j->is_quick_job) · Quick Job @endif
                 </span></td>
                 <td class="font-semibold {{ $isJobCancelled ? 'line-through text-slate-400' : '' }}">{{ $j->bike?->number ?: 'Not recorded' }}<br><span class="text-xs font-normal {{ $isJobCancelled ? 'line-through text-slate-400' : '' }}">{{ $j->customer?->name ?: 'Walk-in' }}</span></td>

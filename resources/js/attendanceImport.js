@@ -1,5 +1,150 @@
 const weekDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+function toMinutes(value) {
+    if (!value || typeof value !== 'string') return null;
+    const match = value.trim().match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function payableOtMinutes(actualMinutes, rules) {
+    const minutes = Math.max(0, actualMinutes);
+    const interval = Math.max(1, Number(rules?.ot_slab_minutes || 15));
+    const method = String(rules?.ot_round_method || 'Started interval');
+    let blocks;
+    if (method === 'Started interval') blocks = Math.floor(minutes / interval) + 1;
+    else if (method === 'Floor slab') blocks = Math.floor(minutes / interval);
+    else if (method === 'Nearest slab') blocks = Math.round(minutes / interval);
+    else if (method === 'Exact minutes') blocks = minutes / interval;
+    else blocks = Math.ceil(minutes / interval);
+    return blocks * interval;
+}
+
+export function attendanceImportSummary(rowInputs, calendar, schedules = null, rules = null) {
+    const cfg = rules || {};
+    const summary = {
+        total: rowInputs.length,
+        present: 0,
+        absent: 0,
+        paidLeave: 0,
+        holidays: 0,
+        weeklyClosed: 0,
+        halfDays: 0,
+        explicitHalfDays: 0,
+        convertedHalfDays: 0,
+        late: 0,
+        earlyLeave: 0,
+        workedOnLeave: 0,
+        workedHours: 0,
+        otHours: 0,
+        autoCheckin: 0,
+        autoCheckout: 0,
+    };
+
+    const timingCounts = new Map();
+    const bumpTiming = (staffKey, kind) => {
+        const current = timingCounts.get(staffKey) || { late: 0, early: 0 };
+        current[kind]++;
+        timingCounts.set(staffKey, current);
+    };
+
+    const lateType = String(cfg.late_deduction_type || 'Half day per occurrences');
+    const earlyType = String(cfg.early_leave_deduction_type || 'Half day per occurrences');
+    const otGrace = Math.max(0, Number(cfg.ot_grace_minutes_after_closing ?? 0));
+    const otRound = String(cfg.ot_round_method || 'Started interval');
+
+    for (const row of rowInputs) {
+        const state = attendanceImportState(
+            row.date || '',
+            row.checkIn || '',
+            row.checkOut || '',
+            calendar,
+            row.explicitLeave ?? null,
+            row.explicitWorked ?? null,
+            Boolean(row.defaultPaidLeave)
+        );
+        const schedule = schedules?.staff?.[row.technicianId || ''] ?? schedules?.default ?? {};
+        const parsedValid = /^\d{4}-\d{2}-\d{2}$/.test(row.date || '') && !Number.isNaN(new Date(`${row.date}T00:00:00Z`).getTime());
+        if (!parsedValid) continue;
+
+        const staffKey = String(row.technicianId || row.personKey || row.rowKey || 'default');
+
+        if (state.closed && !state.worked) {
+            if (state.kind === 'special') summary.holidays++;
+            else summary.weeklyClosed++;
+            continue;
+        }
+
+        if (!state.closed && !row.checkIn && !row.checkOut && !state.worked) {
+            if (state.checked) summary.paidLeave++;
+            else if (!state.future) summary.absent++;
+            continue;
+        }
+
+        summary.present++;
+        if (state.closed && state.worked) summary.workedOnLeave++;
+
+        const autoIn = Boolean(row.scheduleFilledIn) || (!row.checkIn && Boolean(row.checkOut));
+        const autoOut = Boolean(row.autoCheckout) || (Boolean(row.checkIn) && !row.checkOut);
+        if (autoIn) summary.autoCheckin++;
+        if (autoOut) summary.autoCheckout++;
+
+        const inMin = toMinutes(row.checkIn || schedule.start);
+        const outMin = toMinutes(row.checkOut || schedule.end);
+        const openMin = toMinutes(schedule.start);
+        const closeMin = toMinutes(schedule.end);
+        const lateCut = toMinutes(schedule.late_cutoff);
+        const earlyCut = toMinutes(schedule.early_cutoff);
+        const morningCut = toMinutes(schedule.morning_cutoff);
+        const eveningCut = toMinutes(schedule.evening_cutoff);
+        const breakMin = Math.max(0, Number(schedule.break_minutes ?? cfg.lunch_break_minutes ?? 0));
+
+        if (inMin !== null && outMin !== null && outMin >= inMin) {
+            const workedMin = Math.max(0, (outMin - inMin) - breakMin);
+            summary.workedHours += workedMin / 60;
+
+            if (!state.closed) {
+                const isHalfDay = Boolean(cfg.enable_half_day)
+                    && ((morningCut !== null && inMin > morningCut) || (eveningCut !== null && outMin < eveningCut));
+                if (isHalfDay) {
+                    summary.explicitHalfDays++;
+                } else {
+                    const isLate = lateCut !== null && (lateType === 'Half day per occurrences' ? inMin >= lateCut : inMin > lateCut);
+                    const isEarly = earlyCut !== null && (earlyType === 'Half day per occurrences' ? outMin <= earlyCut : outMin < earlyCut);
+                    if (isLate) {
+                        summary.late++;
+                        if (cfg.enable_late_deduction !== false && lateType === 'Half day per occurrences') bumpTiming(staffKey, 'late');
+                    }
+                    if (isEarly) {
+                        summary.earlyLeave++;
+                        if (cfg.enable_early_leave_deduction !== false && earlyType === 'Half day per occurrences') bumpTiming(staffKey, 'early');
+                    }
+                }
+            }
+
+            if (cfg.enable_ot !== false && !autoOut && openMin !== null && closeMin !== null && inMin <= openMin) {
+                const eligible = (otRound === 'Started interval' && otGrace === 0)
+                    ? outMin >= closeMin
+                    : outMin > (closeMin + otGrace);
+                if (eligible) {
+                    summary.otHours += payableOtMinutes(outMin - closeMin, cfg) / 60;
+                }
+            }
+        }
+    }
+
+    const lateFreq = Math.max(1, Number(cfg.late_occurrences_per_half_day || 3));
+    const earlyFreq = Math.max(1, Number(cfg.early_occurrences_per_half_day || 3));
+    for (const counts of timingCounts.values()) {
+        summary.convertedHalfDays += Math.floor(counts.late / lateFreq) + Math.floor(counts.early / earlyFreq);
+    }
+    summary.halfDays = summary.explicitHalfDays + summary.convertedHalfDays;
+    summary.workedHours = Number(summary.workedHours.toFixed(2));
+    summary.otHours = Number(summary.otHours.toFixed(2));
+
+    return summary;
+}
+
 export function attendanceImportState(date, checkIn, checkOut, calendar, explicitLeave = null, explicitWorked = null, defaultPaidLeave = false) {
     const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
     const valid = parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
@@ -34,7 +179,10 @@ function initAttendanceImport() {
     const calendar = JSON.parse(calendarElement.textContent);
     const schedulesElement = document.getElementById('attendance-staff-schedules');
     const schedules = schedulesElement ? JSON.parse(schedulesElement.textContent) : null;
+    const rulesElement = document.getElementById('attendance-salary-rules');
+    const rules = rulesElement ? JSON.parse(rulesElement.textContent) : null;
     const form = document.getElementById('attendance-import-form');
+    const summaryPanel = form?.querySelector('[data-import-summary]');
     const body = form?.querySelector('[data-import-body]');
     const template = form?.querySelector('[data-import-row-template]');
     const count = form?.querySelector('[data-import-count]');
@@ -46,6 +194,40 @@ function initAttendanceImport() {
     const removedIds = new Set();
     const rows = () => Array.from(body?.querySelectorAll('[data-import-row]') || []);
     let nextId = Math.max(0, ...rows().map(row => Number(row.dataset.rowKey))) + 1;
+    const updateImportSummary = () => {
+        if (!summaryPanel) return;
+        const rowInputs = rows().map((row) => ({
+            rowKey: row.dataset.rowKey,
+            personKey: row.querySelector('[data-import-person]')?.textContent?.trim() || '',
+            technicianId: row.querySelector('[data-import-technician]')?.value || '',
+            date: row.querySelector('[data-import-date]')?.value || '',
+            checkIn: row.querySelector('[data-import-in]')?.value || '',
+            checkOut: row.querySelector('[data-import-out]')?.value || '',
+            explicitLeave: row.querySelector('[data-import-leave]')?.checked ?? false,
+            explicitWorked: row.querySelector('[data-import-worked]')?.checked ?? false,
+            defaultPaidLeave: row.dataset.defaultPaidLeave === '1',
+            scheduleFilledIn: row.querySelector('[data-schedule-in]')?.value === '1',
+            autoCheckout: row.querySelector('[data-auto-checkout]')?.value === '1',
+        }));
+        const stats = attendanceImportSummary(rowInputs, calendar, schedules, rules);
+        const totalEl = summaryPanel.querySelector('[data-summary-total]');
+        if (totalEl) totalEl.textContent = String(stats.total);
+        for (const el of summaryPanel.querySelectorAll('[data-summary-metric]')) {
+            const key = el.dataset.summaryMetric;
+            const val = stats[key] ?? 0;
+            el.textContent = (key === 'workedHours' || key === 'otHours') ? Number(val).toFixed(2) : String(val);
+        }
+        const weeklyEl = summaryPanel.querySelector('[data-summary-sub="weeklyNote"]');
+        if (weeklyEl) {
+            weeklyEl.textContent = stats.weeklyClosed > 0 ? `${stats.weeklyClosed} weekly closed` : '';
+        }
+        const halfDayEl = summaryPanel.querySelector('[data-summary-sub="halfDayNote"]');
+        if (halfDayEl) {
+            halfDayEl.textContent = stats.convertedHalfDays > 0
+                ? `${stats.explicitHalfDays} marked · ${stats.convertedHalfDays} from late/early`
+                : '';
+        }
+    };
     const refreshRows = () => {
         const current = rows();
         if (count) count.textContent = String(current.length);
@@ -76,6 +258,7 @@ function initAttendanceImport() {
         if (confirm) confirm.disabled = !current.length || duplicate;
         if (message) message.textContent = duplicate ? 'Two rows have the same staff and date. Delete one or change its date before importing.'
             : !current.length ? 'Add or restore a row before confirming.' : 'Rows sort by date. Deleted rows are excluded from this import; saved attendance is kept.';
+        updateImportSummary();
     };
     const sortRows = (followRow = null) => {
         if (!body) return;
@@ -144,6 +327,7 @@ function initAttendanceImport() {
                 const person = row.querySelector('[data-import-person]');
                 if (person) person.textContent = staff.value ? staff.selectedOptions[0].textContent : 'Manual row';
             }
+            updateImportSummary();
         };
         worked?.addEventListener('change', () => {
             workedChoice = worked.checked;

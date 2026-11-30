@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\Invoice;
 use App\Models\JobCard;
+use App\Models\TechnicianBikeDeduction;
 use App\Models\TechnicianCommission;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -33,7 +34,10 @@ class BillDetailsService
             if ($invoice) {
                 $this->saveInvoice($invoice, $data['bill_date']);
             }
-            $job->update(['bill_date' => $data['bill_date']]);
+            $job->bill_date = $data['bill_date'];
+            $job->created_at = Carbon::parse($data['bill_date'])->setTimeFrom($job->created_at ?? now());
+            $job->save();
+            $this->syncStaffRepairMonth($job, $before['bill_date'], $data['bill_date']);
             $after = ['bill_date' => $data['bill_date']];
             $this->audit($job, $before, $after, $data['reason']);
             DB::table('job_card_status_logs')->insert([
@@ -76,6 +80,37 @@ class BillDetailsService
         $invoice->update($values);
         if ($changedDate) {
             TechnicianCommission::whereIn('id', $commissions->modelKeys())->where('status', '!=', 'Cancelled')->update(['earned_date' => $date]);
+        }
+    }
+
+    private function syncStaffRepairMonth(JobCard $job, ?string $oldBillDate, string $newBillDate): void
+    {
+        $plans = TechnicianBikeDeduction::with('technician')
+            ->where('job_card_id', $job->id)
+            ->where('status', 'Active')
+            ->where('deducted_amount', '<=', 0)
+            ->lockForUpdate()
+            ->get();
+        if ($plans->isEmpty()) {
+            return;
+        }
+        $salaryCycle = app(SalaryCycleService::class);
+        foreach ($plans as $plan) {
+            if (! $plan->technician) {
+                continue;
+            }
+            $newMonth = $salaryCycle->salaryMonthForDate($newBillDate, $plan->technician)->startOfMonth()->toDateString();
+            $oldMonth = $oldBillDate
+                ? $salaryCycle->salaryMonthForDate($oldBillDate, $plan->technician)->startOfMonth()->toDateString()
+                : $salaryCycle->salaryMonthForDate($plan->created_at ?? today(), $plan->technician)->startOfMonth()->toDateString();
+            $nextMonth = $plan->next_deduction_month?->toDateString();
+            $startMonth = $plan->start_month?->toDateString();
+            if ($nextMonth === $oldMonth || ($startMonth === $nextMonth && $nextMonth !== null && $nextMonth > $newMonth)) {
+                $plan->update([
+                    'start_month' => $newMonth,
+                    'next_deduction_month' => $newMonth,
+                ]);
+            }
         }
     }
 

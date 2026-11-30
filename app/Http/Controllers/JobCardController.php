@@ -456,7 +456,9 @@ class JobCardController extends Controller
             }
             $job = JobCard::lockForUpdate()->findOrFail($job->id);
             if (! empty($dates['bill_date'])) {
-                $job->update(['bill_date' => $dates['bill_date']]);
+                $job->bill_date = $dates['bill_date'];
+                $job->created_at = Carbon::parse($dates['bill_date'])->setTimeFrom($job->created_at ?? now());
+                $job->save();
             }
             if ($labels) {
                 $job->update($labels);

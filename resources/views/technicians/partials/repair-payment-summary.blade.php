@@ -25,7 +25,7 @@
         </div>
     @endforeach
     @if(auth()->user()->canAccess('technician.bike_deductions') && $job->invoice->status !== 'Cancelled' && $job->status !== 'Cancelled')
-    <details class="rounded-xl border border-slate-200 bg-white p-3" @if($errors->hasAny(['reason','payment_mode','installment_amount','start_month'])) open @endif>
+    <details class="rounded-xl border border-slate-200 bg-white p-3" @if((!$recoveryPlan && $staffRepairSummary['balance'] > 0) || $errors->hasAny(['reason','payment_mode','installment_amount','start_month'])) open @endif>
         <summary class="cursor-pointer text-sm font-extrabold text-blue-700">Edit payment arrangement</summary>
         <form method="POST" action="{{ route('technicians.bike-repairs.update',$job) }}" class="mt-4 space-y-4" x-data="{paymentMode: @js(old('payment_mode', $staffRepairSummary['mode']))}">
             @csrf<x-submission-token/>@method('PUT')

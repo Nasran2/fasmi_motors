@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attendanceImportState } from '../../resources/js/attendanceImport.js';
+import { attendanceImportState, attendanceImportSummary } from '../../resources/js/attendanceImport.js';
 
 const calendar = {weekly_closed: ['Friday'], today: '2026-10-29', special_closed: {'2026-10-14': {name: 'Shop maintenance', type: 'Company'}}};
 
@@ -54,4 +54,50 @@ test('empty working-day attendance defaults to absent red row and paid leave sho
     const present = attendanceImportState('2026-10-13', '08:00', '17:00', calendar);
     assert.equal(present.colour, 'bg-white');
     assert.equal(present.note, 'Attendance from punches');
+});
+
+test('attendanceImportSummary computes live uploaded totals including converted half days, auto punches, holidays, and OT', () => {
+    const schedules = {
+        default: { start: '08:00:00', end: '17:00:00', late_cutoff: '08:15:00', early_cutoff: '16:00:00', morning_cutoff: '12:00:00', evening_cutoff: '13:00:00', break_minutes: 0 },
+        staff: {},
+    };
+    const rules = {
+        enable_ot: true,
+        ot_round_method: 'Started interval',
+        ot_slab_minutes: 15,
+        ot_grace_minutes_after_closing: 0,
+        enable_half_day: false,
+        enable_late_deduction: true,
+        late_deduction_type: 'Half day per occurrences',
+        late_occurrences_per_half_day: 3,
+        enable_early_leave_deduction: true,
+        early_leave_deduction_type: 'Half day per occurrences',
+        early_occurrences_per_half_day: 3,
+    };
+    const stats = attendanceImportSummary([
+        { date: '2026-10-12', checkIn: '08:00', checkOut: '17:20', technicianId: '1' }, // on time + OT (30 min = 0.5h)
+        { date: '2026-10-13', checkIn: '08:20', checkOut: '17:00', technicianId: '1' }, // late 1
+        { date: '2026-10-14', checkIn: '', checkOut: '', technicianId: '1' }, // holiday (special)
+        { date: '2026-10-15', checkIn: '08:20', checkOut: '17:00', technicianId: '1' }, // late 2
+        { date: '2026-10-16', checkIn: '', checkOut: '', technicianId: '1' }, // weekly closed (Friday)
+        { date: '2026-10-17', checkIn: '08:25', checkOut: '15:45', technicianId: '1' }, // late 3 + early 1 -> 1 converted half day
+        { date: '2026-10-18', checkIn: '', checkOut: '', technicianId: '1' }, // absent
+        { date: '2026-10-19', checkIn: '', checkOut: '', explicitLeave: true, technicianId: '1' }, // paid leave
+        { date: '2026-10-20', checkIn: '08:00', checkOut: '17:00', scheduleFilledIn: true, technicianId: '1' }, // auto check-in
+        { date: '2026-10-21', checkIn: '08:00', checkOut: '17:00', autoCheckout: true, technicianId: '1' }, // auto checkout
+    ], calendar, schedules, rules);
+
+    assert.equal(stats.total, 10);
+    assert.equal(stats.present, 6);
+    assert.equal(stats.absent, 1);
+    assert.equal(stats.paidLeave, 1);
+    assert.equal(stats.holidays, 1);
+    assert.equal(stats.weeklyClosed, 1);
+    assert.equal(stats.late, 3);
+    assert.equal(stats.earlyLeave, 1);
+    assert.equal(stats.convertedHalfDays, 1);
+    assert.equal(stats.halfDays, 1);
+    assert.equal(stats.otHours, 0.75);
+    assert.equal(stats.autoCheckin, 1);
+    assert.equal(stats.autoCheckout, 1);
 });

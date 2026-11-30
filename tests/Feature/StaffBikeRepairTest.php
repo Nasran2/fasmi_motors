@@ -251,3 +251,37 @@ test('reopening a skipped month does not change later recovery installments', fu
     expect($plan->fresh()->next_deduction_month->format('Y-m'))->toBe('2026-12')
         ->and((float) $plan->fresh()->deducted_amount)->toBe(500.0);
 });
+
+test('changing a staff bike bill date updates the job created date, job list date, and un-deducted salary recovery month', function () {
+    $this->travelTo('2026-11-30 12:00:00');
+    $job = staffRepairTestJob($this->owner, 1600);
+    $this->post(route('jobs.invoice', $job), [
+        'bill_date' => '2026-11-30',
+        'paid_at' => '2026-11-30',
+        'staff_repair_payment' => 'salary',
+        'repair_deduction_type' => 'Full deduction',
+        'repair_start_month' => '2026-12',
+    ])->assertSessionHasNoErrors();
+
+    $plan = TechnicianBikeDeduction::where('job_card_id', $job->id)->sole();
+    expect($plan->next_deduction_month->format('Y-m'))->toBe('2026-12')
+        ->and((float) app(SalaryCalculationService::class)->generateSalaryPreview($this->owner->id, '2026-11-01')['own_bike_deduction'])->toBe(0.0);
+
+    $this->put(route('jobs.bill-details', $job), [
+        'bill_date' => '2026-11-28',
+        'reason' => 'Move repair bill into November period',
+    ])->assertSessionHasNoErrors();
+
+    $job->refresh();
+    $plan->refresh();
+    expect($job->bill_date->toDateString())->toBe('2026-11-28')
+        ->and($job->created_at->toDateString())->toBe('2026-11-28')
+        ->and($plan->start_month->format('Y-m'))->toBe('2026-11')
+        ->and($plan->next_deduction_month->format('Y-m'))->toBe('2026-11');
+
+    $this->get(route('jobs.index'))->assertOk()->assertSeeText($job->number)->assertSeeText('28 Nov 2026');
+    $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->owner->id, 'month' => '2026-11']))
+        ->assertOk()
+        ->assertJsonPath('pending_deductions.items.0.job_number', $job->number)
+        ->assertJsonPath('own_bike_deduction', 1600);
+});

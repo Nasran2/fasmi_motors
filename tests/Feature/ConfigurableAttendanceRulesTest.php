@@ -325,9 +325,16 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
         ->and($batch->preview_data[3]['mark_leave'])->toBeTrue()
         ->and($batch->preview_data[3]['row_colour'])->toBe('bg-amber-50');
 
+    $this->get(route('technicians.attendance.index', ['month' => '2026-11', 'batch' => $batch->id]))
+        ->assertOk()
+        ->assertSee('data-import-summary', false)
+        ->assertSee('id="attendance-salary-rules"', false)
+        ->assertSeeText('Live Uploaded Import Preview');
+
     $this->post(route('technicians.attendance.import.confirm', $batch))->assertRedirect()->assertSessionHasNoErrors();
     $this->get(route('technicians.attendance.index', ['month' => '2026-11', 'technician' => $this->staff->id]))
         ->assertOk()
+        ->assertDontSee('data-import-summary', false)
         ->assertSeeText('Auto (scheduled open)')
         ->assertSeeText('Holidays (filtered)')
         ->assertSeeText('Half days (filtered)')

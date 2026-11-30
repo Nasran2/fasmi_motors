@@ -50,15 +50,15 @@ class TechnicianController extends Controller
     public function index(Request $request)
     {
         $month = now()->startOfMonth();
-        $query = Technician::query()->withCount(['jobs as month_jobs_count' => fn (Builder $q) => $q->where('created_at', '>=', $month)])
-            ->withSum(['commissions as month_commission' => fn (Builder $q) => $q->where('earned_date', '>=', $month)], 'amount')
-            ->withSum(['advances as advance_balance' => fn (Builder $q) => $q->where('status', 'Pending Deduction')], 'amount')
+        $query = Technician::query()->withCount(['jobs as month_jobs_count' => fn(Builder $q) => $q->where('created_at', '>=', $month)])
+            ->withSum(['commissions as month_commission' => fn(Builder $q) => $q->where('earned_date', '>=', $month)], 'amount')
+            ->withSum(['advances as advance_balance' => fn(Builder $q) => $q->where('status', 'Pending Deduction')], 'amount')
             ->with('bikeDeductions.invoice')
-            ->with(['attendance' => fn ($q) => $q->whereDate('date', today())])
-            ->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $nested) => $nested->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%")))
-            ->when($request->status !== null && $request->status !== '', fn (Builder $q) => $q->where('active', $request->status === 'active'))
-            ->when($request->salary_type, fn (Builder $q, string $type) => $q->where('salary_type', $type))
-            ->when($request->commission !== null && $request->commission !== '', fn (Builder $q) => $q->where('commission_enabled', $request->commission === 'yes'));
+            ->with(['attendance' => fn($q) => $q->whereDate('date', today())])
+            ->when($request->q, fn(Builder $q, string $term) => $q->where(fn(Builder $nested) => $nested->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%")))
+            ->when($request->status !== null && $request->status !== '', fn(Builder $q) => $q->where('active', $request->status === 'active'))
+            ->when($request->salary_type, fn(Builder $q, string $type) => $q->where('salary_type', $type))
+            ->when($request->commission !== null && $request->commission !== '', fn(Builder $q) => $q->where('commission_enabled', $request->commission === 'yes'));
 
         $technicians = $query->latest()->paginate(15)->withQueryString();
         foreach ($technicians as $technician) {
@@ -68,7 +68,8 @@ class TechnicianController extends Controller
         return view('technicians.index', [
             'technicians' => $technicians,
             'stats' => [
-                'total' => Technician::count(), 'active' => Technician::where('active', true)->count(),
+                'total' => Technician::count(),
+                'active' => Technician::where('active', true)->count(),
                 'present' => TechnicianAttendance::whereDate('date', today())->whereIn('status', ['Present', 'Late'])->count(),
                 'salary_pending' => TechnicianSalarySheet::whereIn('status', ['Draft', 'Finalized', 'Partially Paid'])->sum('balance_amount'),
                 'commission' => TechnicianCommission::where('earned_date', '>=', $month)->sum('amount'),
@@ -118,8 +119,10 @@ class TechnicianController extends Controller
         $to = Carbon::parse($period['salary_period_end'])->startOfDay();
         $filter = $request->input('filter_type');
         if ($filter === 'range' || (! $filter && ($request->filled('from') || $request->filled('to')))) {
-            return [$request->filled('from') ? Carbon::parse($request->from)->startOfDay() : $from,
-                $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : $to];
+            return [
+                $request->filled('from') ? Carbon::parse($request->from)->startOfDay() : $from,
+                $request->filled('to') ? Carbon::parse($request->to)->startOfDay() : $to
+            ];
         }
         if ($filter === 'day' || (! $filter && ! $request->filled('month') && $request->filled('date'))) {
             $date = $request->filled('date') ? Carbon::parse($request->date)->startOfDay() : today();
@@ -141,8 +144,8 @@ class TechnicianController extends Controller
         ]);
         $date = $request->date ? Carbon::parse($request->date) : today();
         [$from, $to] = $this->attendancePeriod($request);
-        $query = TechnicianAttendance::with('technician')->when($request->technician, fn (Builder $q, $id) => $q->where('technician_id', $id))
-            ->when($request->status, fn (Builder $q, $status) => $q->where('status', $status))
+        $query = TechnicianAttendance::with('technician')->when($request->technician, fn(Builder $q, $id) => $q->where('technician_id', $id))
+            ->when($request->status, fn(Builder $q, $status) => $q->where('status', $status))
             ->whereBetween('date', [$from->toDateString(), $to->toDateString()]);
         $records = (clone $query)->orderByDesc('date')->paginate(31)->withQueryString();
 
@@ -152,7 +155,7 @@ class TechnicianController extends Controller
         $shopCalendar = $calendarService->calendar();
         $staffSchedules = StaffWorkSchedule::importSchedules();
         $scheduleVersion = StaffWorkSchedule::version($staffSchedules);
-        $previewRows = collect($batch?->preview_data ?? [])->map(fn ($row) => app(AttendanceImportService::class)->reviewRow($row, $shopCalendar, $staffSchedules))->all();
+        $previewRows = collect($batch?->preview_data ?? [])->map(fn($row) => app(AttendanceImportService::class)->reviewRow($row, $shopCalendar, $staffSchedules))->all();
         $calendarVersion = $calendarService->calendarVersion();
         $specialClosures = HolidayDate::whereBetween('holiday_date', [$from->copy()->startOfMonth(), $to->copy()->endOfMonth()])->where('is_active', true)->where('is_leave_enabled', true)->orderBy('holiday_date')->get();
         $recentBatches = AttendanceImportBatch::with('importer')->latest()->limit(8)->get();
@@ -178,10 +181,29 @@ class TechnicianController extends Controller
         $explicitHalfDays = $allFilteredRecords->whereIn('status', AttendanceCalculationService::HALF_DAY_STATUSES)->count();
 
         return view('technicians.attendance', [
-            'records' => $records, 'technicians' => $this->technicians(), 'date' => $date, 'from' => $from, 'to' => $to,
-            'staffSchedules' => $staffSchedules, 'scheduleVersion' => $scheduleVersion, 'previewBatch' => $batch, 'previewRows' => $previewRows, 'shopCalendar' => $shopCalendar, 'calendarVersion' => $calendarVersion, 'specialClosures' => $specialClosures, 'recentBatches' => $recentBatches,
-            'salarySettings' => $salarySettings, 'otSlabs' => OtSlabRule::where('status', 'Active')->orderBy('from_minutes')->get(),
+            'records' => $records,
+            'technicians' => $this->technicians(),
+            'date' => $date,
+            'from' => $from,
+            'to' => $to,
+            'staffSchedules' => $staffSchedules,
+            'scheduleVersion' => $scheduleVersion,
+            'previewBatch' => $batch,
+            'previewRows' => $previewRows,
+            'shopCalendar' => $shopCalendar,
+            'calendarVersion' => $calendarVersion,
+            'specialClosures' => $specialClosures,
+            'recentBatches' => $recentBatches,
+            'salarySettings' => SalarySetting::firstOrCreate([])->refresh(),
+            'otSlabs' => OtSlabRule::where('status', 'Active')->orderBy('from_minutes')->get(),
+            'salarySettings' => $salarySettings,
+            'otSlabs' => OtSlabRule::where('status', 'Active')->orderBy('from_minutes')->get(),
             'stats' => [
+                'present' => (clone $query)->whereIn('status', $presentStatuses)->count(),
+                'absent' => (clone $query)->whereIn('status', ['Absent', 'No Pay Leave'])->count(),
+                'late' => (clone $query)->where('late_minutes', '>', 0)->count(),
+                'leave' => (clone $query)->whereIn('status', ['Leave', 'Paid Leave'])->count(),
+                'ot' => (clone $query)->sum('ot_hours'),
                 'present' => $allFilteredRecords->whereIn('status', $presentStatuses)->count(),
                 'absent' => $allFilteredRecords->whereIn('status', ['Absent', 'No Pay Leave'])->count(),
                 'late' => $allFilteredRecords->where('late_minutes', '>', 0)->count(),
@@ -190,8 +212,8 @@ class TechnicianController extends Controller
                 'explicit_half_days' => $explicitHalfDays,
                 'converted_half_days' => $convertedHalfDays,
                 'leave' => $allFilteredRecords->whereIn('status', ['Leave', 'Paid Leave'])->count(),
-                'holidays' => $allFilteredRecords->filter(fn ($r) => in_array($r->leave_type, ['Public Holiday', 'Poya Holiday', 'Custom Holiday'], true) || in_array($r->status, ['Holiday', 'Holiday Leave', 'Poya Leave'], true))->count(),
-                'worked_on_leave' => $allFilteredRecords->filter(fn ($r) => $r->worked_on_leave_day || $r->status === 'Worked on Leave Day')->count(),
+                'holidays' => $allFilteredRecords->filter(fn($r) => in_array($r->leave_type, ['Public Holiday', 'Poya Holiday', 'Custom Holiday'], true) || in_array($r->status, ['Holiday', 'Holiday Leave', 'Poya Leave'], true))->count(),
+                'worked_on_leave' => $allFilteredRecords->filter(fn($r) => $r->worked_on_leave_day || $r->status === 'Worked on Leave Day')->count(),
                 'worked_hours' => round((float) $allFilteredRecords->sum('working_minutes') / 60, 2),
                 'ot' => $allFilteredRecords->sum('ot_hours'),
                 'auto_checkin' => $allFilteredRecords->where('is_auto_checkin', true)->count(),
@@ -214,7 +236,7 @@ class TechnicianController extends Controller
         ]);
 
         [$from, $to] = $this->attendancePeriod($request);
-        $label = $from->format('Ymd').'-'.$to->format('Ymd');
+        $label = $from->format('Ymd') . '-' . $to->format('Ymd');
         if ($request->input('filter_type') === 'month' || (! $request->filled('filter_type') && ! $request->filled('from') && ! $request->filled('to') && (! $request->filled('date') || $request->filled('month')))) {
             $label = $request->input('month') ?: today()->format('Y-m');
         } elseif ($from->isSameDay($to)) {
@@ -227,17 +249,17 @@ class TechnicianController extends Controller
 
         $query = TechnicianAttendance::with('technician')
             ->whereBetween('date', [$from->toDateString(), $to->toDateString()])
-            ->when($technicianId, fn (Builder $q) => $q->where('technician_id', $technicianId))
-            ->when($status, fn (Builder $q, $s) => $q->where('status', $s))
+            ->when($technicianId, fn(Builder $q) => $q->where('technician_id', $technicianId))
+            ->when($status, fn(Builder $q, $s) => $q->where('status', $s))
             ->orderBy('date', 'asc')
             ->orderBy('technician_id', 'asc');
 
         $prefix = 'attendance';
         if ($technician) {
-            $prefix .= '_'.Str::slug($technician->name);
+            $prefix .= '_' . Str::slug($technician->name);
         }
         if ($status) {
-            $prefix .= '_'.Str::slug($status);
+            $prefix .= '_' . Str::slug($status);
         }
         $filename = "{$prefix}_{$label}";
 
@@ -277,7 +299,11 @@ class TechnicianController extends Controller
         ]);
 
         return response()->json($calculator->calculateDailyAttendance(
-            Technician::findOrFail($data['technician_id']), $data['date'], $data['status'], $data['in_time'] ?? null, $data['out_time'] ?? null,
+            Technician::findOrFail($data['technician_id']),
+            $data['date'],
+            $data['status'],
+            $data['in_time'] ?? null,
+            $data['out_time'] ?? null,
             ['auto_filled_checkin' => (bool) ($data['auto_filled_checkin'] ?? false), 'auto_filled_checkout' => (bool) ($data['auto_filled_checkout'] ?? false)],
         ));
     }
@@ -422,8 +448,8 @@ class TechnicianController extends Controller
             'reason' => ['required', 'string', 'min:5', 'max:1000'],
         ]);
         $query = TechnicianAttendance::query()->whereHas('technician')
-            ->when($data['technician'] ?? null, fn ($q, $id) => $q->where('technician_id', $id))
-            ->when($data['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
+            ->when($data['technician'] ?? null, fn($q, $id) => $q->where('technician_id', $id))
+            ->when($data['status'] ?? null, fn($q, $status) => $q->where('status', $status));
         if ($data['scope'] === 'filtered') {
             $query->whereBetween('date', [$data['from'], $data['to']]);
         }
@@ -445,10 +471,14 @@ class TechnicianController extends Controller
                 throw ValidationException::withMessages(['date' => 'Reopen the finalized paysheet before recalculating this attendance.']);
             }
             $before = $record->getAttributes();
-            $metrics = $calculator->calculateDailyAttendance($staff, $date, $record->status,
+            $metrics = $calculator->calculateDailyAttendance(
+                $staff,
+                $date,
+                $record->status,
                 $record->in_time ? substr($record->in_time, 0, 5) : null,
                 $record->out_time ? substr($record->out_time, 0, 5) : null,
-                ['break_minutes' => $record->break_minutes, 'auto_filled_checkin' => $record->is_auto_checkin, 'auto_filled_checkout' => $record->is_auto_checkout]);
+                ['break_minutes' => $record->break_minutes, 'auto_filled_checkin' => $record->is_auto_checkin, 'auto_filled_checkout' => $record->is_auto_checkout]
+            );
             $record->update($metrics + ['is_manual_edit' => false, 'edit_reason' => 'Recalculated using current attendance settings', 'edited_by' => auth()->id(), 'updated_by' => auth()->id()]);
             AuditLog::create(['user_id' => auth()->id(), 'event' => 'Attendance Recalculated', 'auditable_type' => $staff->getMorphClass(), 'auditable_id' => $staff->id, 'old_values' => $before, 'new_values' => $record->getAttributes(), 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent()]);
         }, 3);
@@ -475,10 +505,14 @@ class TechnicianController extends Controller
     public function attendanceRangeStore(Request $request, AttendanceCalculationService $calculator)
     {
         $data = $request->validate([
-            'technician_ids' => ['required', 'array', 'min:1'], 'technician_ids.*' => ['required', 'distinct', 'exists:technicians,id'],
-            'date_from' => ['required', 'date_format:Y-m-d'], 'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            'technician_ids' => ['required', 'array', 'min:1'],
+            'technician_ids.*' => ['required', 'distinct', 'exists:technicians,id'],
+            'date_from' => ['required', 'date_format:Y-m-d'],
+            'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'status' => ['required', Rule::in(['Present', 'Absent', 'Half Day', 'Leave', 'Paid Leave', 'No Pay Leave', 'Holiday'])],
-            'in_time' => ['nullable', 'date_format:H:i'], 'out_time' => ['nullable', 'date_format:H:i'], 'note' => ['nullable', 'max:1000'],
+            'in_time' => ['nullable', 'date_format:H:i'],
+            'out_time' => ['nullable', 'date_format:H:i'],
+            'note' => ['nullable', 'max:1000'],
         ]);
         $from = Carbon::parse($data['date_from']);
         $to = Carbon::parse($data['date_to']);
@@ -495,14 +529,21 @@ class TechnicianController extends Controller
                         ->whereDate('period_start', '<=', $date)
                         ->whereDate('period_end', '>=', $date)
                         ->whereIn('status', ['Finalized', 'Paid', 'Partially Paid'])
-                        ->exists()) {
+                        ->exists()
+                    ) {
                         continue;
                     }
                     $existing = TechnicianAttendance::where('technician_id', $technicianId)->whereDate('date', $date)->first();
                     $metrics = $calculator->calculateDailyAttendance($technician, $date, $data['status'], $data['in_time'] ?? null, $data['out_time'] ?? null);
                     TechnicianAttendance::updateOrCreate(['technician_id' => $technicianId, 'date' => $date->toDateString()], array_merge($metrics, [
-                        'in_time' => $metrics['in_time'] ?? null, 'out_time' => $metrics['out_time'] ?? null, 'note' => $data['note'] ?? 'Bulk attendance entry',
-                        'is_manual_entry' => true, 'is_manual_edit' => (bool) $existing, 'created_by' => $existing?->created_by ?? auth()->id(), 'edited_by' => $existing ? auth()->id() : null, 'updated_by' => auth()->id(),
+                        'in_time' => $metrics['in_time'] ?? null,
+                        'out_time' => $metrics['out_time'] ?? null,
+                        'note' => $data['note'] ?? 'Bulk attendance entry',
+                        'is_manual_entry' => true,
+                        'is_manual_edit' => (bool) $existing,
+                        'created_by' => $existing?->created_by ?? auth()->id(),
+                        'edited_by' => $existing ? auth()->id() : null,
+                        'updated_by' => auth()->id(),
                     ]));
                     $saved++;
                 }
@@ -535,8 +576,14 @@ class TechnicianController extends Controller
                 // Keep existing public-holiday identity when activating its closure.
                 $holiday->fill(['is_active' => true, 'is_leave_enabled' => true, 'updated_by' => $request->user()->id]);
             } else {
-                $holiday->fill(['holiday_name' => $data['closure_name'], 'holiday_type' => 'Company',
-                    'is_active' => true, 'is_leave_enabled' => true, 'source' => 'Attendance', 'created_by' => $request->user()->id]);
+                $holiday->fill([
+                    'holiday_name' => $data['closure_name'],
+                    'holiday_type' => 'Company',
+                    'is_active' => true,
+                    'is_leave_enabled' => true,
+                    'source' => 'Attendance',
+                    'created_by' => $request->user()->id
+                ]);
             }
             $holiday->save();
         });
@@ -558,9 +605,11 @@ class TechnicianController extends Controller
             'rows.*.auto_filled_checkout' => ['nullable', 'boolean'],
             'rows.*.schedule_filled_in' => ['nullable', 'boolean'],
             'rows.*.mark_leave' => ['nullable', 'boolean'],
-            'rows' => ['nullable', 'array'], 'rows.*.row' => ['required', 'integer', 'distinct', 'min:1'],
+            'rows' => ['nullable', 'array'],
+            'rows.*.row' => ['required', 'integer', 'distinct', 'min:1'],
             'rows.*.date' => ['required', 'date_format:Y-m-d'],
-            'rows.*.check_in' => ['nullable', 'date_format:H:i,H:i:s'], 'rows.*.check_out' => ['nullable', 'date_format:H:i,H:i:s'],
+            'rows.*.check_in' => ['nullable', 'date_format:H:i,H:i:s'],
+            'rows.*.check_out' => ['nullable', 'date_format:H:i,H:i:s'],
             'rows.*.technician_id' => ['nullable', 'integer', Rule::exists('technicians', 'id')->whereNull('deleted_at')],
         ]);
 
@@ -609,7 +658,7 @@ class TechnicianController extends Controller
         $periodMode = $filters['period'] ?? (($request->filled('from') || $request->filled('to')) ? 'custom' : 'month');
         $selectedMonth = $filters['month'] ?? now()->format('Y-m');
         $selectedStaff = ! empty($filters['technician']) ? Technician::findOrFail($filters['technician']) : null;
-        $defaultPeriod = $salaryCycle->getSalaryPeriod($selectedMonth.'-01', $selectedStaff);
+        $defaultPeriod = $salaryCycle->getSalaryPeriod($selectedMonth . '-01', $selectedStaff);
         $defaultFrom = $defaultPeriod['salary_period_start'];
         $defaultTo = $defaultPeriod['salary_period_end'];
 
@@ -617,17 +666,17 @@ class TechnicianController extends Controller
         $to = $periodMode === 'custom' ? ($filters['to'] ?? $defaultTo) : null;
 
         $baseQuery = TechnicianSalarySheet::query()
-            ->when($filters['technician'] ?? null, fn (Builder $q, $id) => $q->where('technician_id', $id))
-            ->when($filters['status'] ?? null, fn (Builder $q, $status) => $q->where('status', $status))
+            ->when($filters['technician'] ?? null, fn(Builder $q, $id) => $q->where('technician_id', $id))
+            ->when($filters['status'] ?? null, fn(Builder $q, $status) => $q->where('status', $status))
             ->when(trim((string) ($filters['q'] ?? '')), function (Builder $q, $term) {
-                $q->where(fn (Builder $inner) => $inner
+                $q->where(fn(Builder $inner) => $inner
                     ->where('number', 'like', "%{$term}%")
-                    ->orWhereHas('technician', fn (Builder $tech) => $tech->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%")));
+                    ->orWhereHas('technician', fn(Builder $tech) => $tech->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%")));
             });
 
         if ($periodMode === 'month') {
-            $monthStart = Carbon::parse($selectedMonth.'-01')->startOfMonth()->toDateString();
-            $monthEnd = Carbon::parse($selectedMonth.'-01')->endOfMonth()->toDateString();
+            $monthStart = Carbon::parse($selectedMonth . '-01')->startOfMonth()->toDateString();
+            $monthEnd = Carbon::parse($selectedMonth . '-01')->endOfMonth()->toDateString();
             $baseQuery->where(function (Builder $q) use ($monthStart, $monthEnd) {
                 $q->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(calculation_snapshot, '$.salary_cycle.salary_month')) = ?", [$monthStart])
                     ->orWhere(function (Builder $fallback) use ($monthStart, $monthEnd) {
@@ -636,8 +685,8 @@ class TechnicianController extends Controller
                     });
             });
         } elseif ($periodMode === 'custom') {
-            $baseQuery->when($from, fn (Builder $q, $date) => $q->whereDate('period_start', '>=', $date))
-                ->when($to, fn (Builder $q, $date) => $q->whereDate('period_end', '<=', $date));
+            $baseQuery->when($from, fn(Builder $q, $date) => $q->whereDate('period_start', '>=', $date))
+                ->when($to, fn(Builder $q, $date) => $q->whereDate('period_end', '<=', $date));
         }
 
         $sheets = (clone $baseQuery)
@@ -648,9 +697,9 @@ class TechnicianController extends Controller
             ->withQueryString();
 
         $activePeriodLabel = match ($periodMode) {
-            'custom' => trim(($from ? Carbon::parse($from)->format('Y/m/d') : 'Start').' to '.($to ? Carbon::parse($to)->format('Y/m/d') : 'End')),
+            'custom' => trim(($from ? Carbon::parse($from)->format('Y/m/d') : 'Start') . ' to ' . ($to ? Carbon::parse($to)->format('Y/m/d') : 'End')),
             'all' => 'All Months',
-            default => Carbon::parse($selectedMonth.'-01')->format('F Y').' ('.Carbon::parse($defaultFrom)->format('Y/m/d').' to '.Carbon::parse($defaultTo)->format('Y/m/d').')',
+            default => Carbon::parse($selectedMonth . '-01')->format('F Y') . ' (' . Carbon::parse($defaultFrom)->format('Y/m/d') . ' to ' . Carbon::parse($defaultTo)->format('Y/m/d') . ')',
         };
 
         return view('technicians.salaries', [
@@ -694,32 +743,37 @@ class TechnicianController extends Controller
     {
         try {
             $data = $request->validate([
-                'technician_id' => ['required', 'exists:technicians,id'], 'month' => ['required', 'date_format:Y-m'],
-                'other_allowances' => ['nullable', 'numeric', 'min:0'], 'manual_addition' => ['nullable', 'numeric', 'min:0'],
-                'other_deductions' => ['nullable', 'numeric', 'min:0'], 'manual_deduction' => ['nullable', 'numeric', 'min:0'],
-                'paid_amount' => ['nullable', 'numeric', 'min:0'], 'worked_on_leave_pay' => ['nullable', 'numeric', 'min:0'],
-                'bike_installments' => ['nullable', 'array'], 'bike_installments.*' => ['numeric', 'min:0'],
+                'technician_id' => ['required', 'exists:technicians,id'],
+                'month' => ['required', 'date_format:Y-m'],
+                'other_allowances' => ['nullable', 'numeric', 'min:0'],
+                'manual_addition' => ['nullable', 'numeric', 'min:0'],
+                'other_deductions' => ['nullable', 'numeric', 'min:0'],
+                'manual_deduction' => ['nullable', 'numeric', 'min:0'],
+                'paid_amount' => ['nullable', 'numeric', 'min:0'],
+                'worked_on_leave_pay' => ['nullable', 'numeric', 'min:0'],
+                'bike_installments' => ['nullable', 'array'],
+                'bike_installments.*' => ['numeric', 'min:0'],
             ] + $this->salaryBalanceRules());
             // Preview may receive stale choices while changing staff/month. Saving
             // still validates every submitted debt against the selected staff.
-            $eligibleOldBalances = array_column(app(SalaryBalanceService::class)->items((int) $data['technician_id'], $data['month'].'-01'), 'id');
+            $eligibleOldBalances = array_column(app(SalaryBalanceService::class)->items((int) $data['technician_id'], $data['month'] . '-01'), 'id');
             $data['old_balance_installments'] = array_intersect_key($data['old_balance_installments'] ?? [], array_flip($eligibleOldBalances));
             try {
-                $response = $calculator->generateSalaryPreview((int) $data['technician_id'], $data['month'].'-01', $data);
+                $response = $calculator->generateSalaryPreview((int) $data['technician_id'], $data['month'] . '-01', $data);
             } catch (ValidationException $exception) {
                 if ($request->has('bike_installments') || ! isset($exception->errors()['bike_installments'])) {
                     throw $exception;
                 }
-                $pending = $calculator->getTechnicianPendingDeductions((int) $data['technician_id'], $data['month'].'-01');
-                $data['bike_installments'] = collect($pending['items'])->where('kind', 'bike_installment')->mapWithKeys(fn ($item) => [$item['id'] => 0])->all();
-                $response = $calculator->generateSalaryPreview((int) $data['technician_id'], $data['month'].'-01', $data);
+                $pending = $calculator->getTechnicianPendingDeductions((int) $data['technician_id'], $data['month'] . '-01');
+                $data['bike_installments'] = collect($pending['items'])->where('kind', 'bike_installment')->mapWithKeys(fn($item) => [$item['id'] => 0])->all();
+                $response = $calculator->generateSalaryPreview((int) $data['technician_id'], $data['month'] . '-01', $data);
                 $response['repair_deduction_warning'] = 'Scheduled repairs exceed available salary. Enter a smaller amount for each repair before saving.';
             }
             $salaryCycle = app(SalaryCycleService::class);
             $conflicts = $salaryCycle->conflictingSheets((int) $data['technician_id'], $response['salary_cycle']);
-            $existing = $conflicts->first(fn ($sheet) => $sheet->status !== 'Draft') ?? $conflicts->first();
+            $existing = $conflicts->first(fn($sheet) => $sheet->status !== 'Draft') ?? $conflicts->first();
             $response['existing_sheet_status'] = $existing?->status;
-            $response['existing_sheet_can_replace'] = $conflicts->isNotEmpty() && $conflicts->every(fn ($sheet) => $sheet->status === 'Draft' && $salaryCycle->sheetSalaryMonth($sheet) === $data['month']);
+            $response['existing_sheet_can_replace'] = $conflicts->isNotEmpty() && $conflicts->every(fn($sheet) => $sheet->status === 'Draft' && $salaryCycle->sheetSalaryMonth($sheet) === $data['month']);
 
             return response()->json($response);
         } catch (ValidationException $exception) {
@@ -739,17 +793,24 @@ class TechnicianController extends Controller
     public function salaryStore(Request $request, SalaryCalculationService $calculator)
     {
         $data = $request->validate([
-            'technician_id' => ['required', 'exists:technicians,id'], 'month' => ['required', 'date_format:Y-m'],
-            'allowances' => ['nullable', 'numeric', 'min:0'], 'manual_additions' => ['nullable', 'numeric', 'min:0'],
+            'technician_id' => ['required', 'exists:technicians,id'],
+            'month' => ['required', 'date_format:Y-m'],
+            'allowances' => ['nullable', 'numeric', 'min:0'],
+            'manual_additions' => ['nullable', 'numeric', 'min:0'],
             'other_deductions' => ['nullable', 'numeric', 'min:0'],
-            'bike_installments' => ['nullable', 'array'], 'bike_installments.*' => ['numeric', 'min:0'],
+            'bike_installments' => ['nullable', 'array'],
+            'bike_installments.*' => ['numeric', 'min:0'],
             'manual_deductions' => ['nullable'],
             'manual_deductions.*.name' => ['required_with:manual_deductions.*.amount', 'string', 'max:150'],
             'manual_deductions.*.amount' => ['required_with:manual_deductions.*.name', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
             'manual_deductions.*.reason' => ['nullable', 'string', 'max:500'],
-            'addition_name' => ['nullable', 'max:150'], 'addition_reason' => ['nullable', 'max:500'],
-            'paid_amount' => ['nullable', 'numeric', 'min:0'], 'payment_method' => ['nullable', Rule::in(['Cash', 'Bank Transfer', 'Cheque', 'Card', 'Online', 'Other'])],
-            'payment_date' => ['nullable', 'date'], 'payment_note' => ['nullable', 'max:1000'], 'worked_on_leave_pay' => ['nullable', 'numeric', 'min:0'],
+            'addition_name' => ['nullable', 'max:150'],
+            'addition_reason' => ['nullable', 'max:500'],
+            'paid_amount' => ['nullable', 'numeric', 'min:0'],
+            'payment_method' => ['nullable', Rule::in(['Cash', 'Bank Transfer', 'Cheque', 'Card', 'Online', 'Other'])],
+            'payment_date' => ['nullable', 'date'],
+            'payment_note' => ['nullable', 'max:1000'],
+            'worked_on_leave_pay' => ['nullable', 'numeric', 'min:0'],
             'action' => ['nullable', Rule::in(['preview', 'save'])],
         ] + $this->salaryBalanceRules());
 
@@ -759,14 +820,14 @@ class TechnicianController extends Controller
             ? collect($manualDeductionsList)->sum('amount')
             : max(0, (float) ($manualDeductionsInput ?? 0));
         $technician = Technician::findOrFail($data['technician_id']);
-        $calculation = $calculator->generateMonthlySalary($technician, $data['month'].'-01', $data);
+        $calculation = $calculator->generateMonthlySalary($technician, $data['month'] . '-01', $data);
 
         if (($data['action'] ?? 'save') === 'preview') {
             return back()->withInput()->with('salary_preview', $calculation + ['technician_name' => $technician->name]);
         }
         $sheet = DB::transaction(function () use ($data, $technician, $calculator, $manualDeductionsList) {
             $technician = Technician::whereKey($technician->id)->lockForUpdate()->firstOrFail();
-            $calculation = $calculator->generateMonthlySalary($technician, $data['month'].'-01', $data);
+            $calculation = $calculator->generateMonthlySalary($technician, $data['month'] . '-01', $data);
             $salaryCycle = app(SalaryCycleService::class);
             $conflicts = $salaryCycle->conflictingSheets($technician->id, $calculation['salary_cycle'], true);
             foreach ($conflicts as $existing) {
@@ -780,16 +841,67 @@ class TechnicianController extends Controller
             }
 
             $sheetFields = [
-                'period_start', 'period_end', 'salary_cycle_mode', 'salary_period_days', 'carried_from_previous_month_days',
-                'carried_to_next_month_days', 'excluded_dates', 'basic_salary', 'daily_salary', 'attendance_salary_amount', 'working_days', 'worked_days',
-                'present_days', 'absent_days', 'half_days', 'weekly_leave_days', 'public_holiday_days', 'poya_holiday_days',
-                'custom_holiday_days', 'approved_leave_days', 'auto_checkin_days', 'auto_checkout_days', 'salary_month_days', 'total_working_days',
-                'total_present_days', 'total_absent_days', 'leave_days', 'late_days', 'early_leave_days', 'worked_on_leave_days',
-                'total_worked_hours', 'total_ot_hours', 'leave_summary', 'ot_hours', 'ot_amount', 'commission', 'allowances',
-                'manual_additions', 'worked_on_leave_pay', 'gross_salary', 'advances', 'total_advance_deduction', 'late_deduction',
-                'early_leave_deduction', 'half_day_deduction', 'no_pay_deduction', 'own_bike_deduction', 'total_job_deduction',
-                'other_deductions', 'total_other_deduction', 'manual_deductions', 'deductions', 'total_deductions', 'epf_employee',
-                'epf_company', 'etf_company', 'net_payable', 'paid_amount', 'balance_amount', 'overpaid_amount', 'calculation_snapshot',
+                'period_start',
+                'period_end',
+                'salary_cycle_mode',
+                'salary_period_days',
+                'carried_from_previous_month_days',
+                'carried_to_next_month_days',
+                'excluded_dates',
+                'basic_salary',
+                'daily_salary',
+                'attendance_salary_amount',
+                'working_days',
+                'worked_days',
+                'present_days',
+                'absent_days',
+                'half_days',
+                'weekly_leave_days',
+                'public_holiday_days',
+                'poya_holiday_days',
+                'custom_holiday_days',
+                'approved_leave_days',
+                'auto_checkin_days',
+                'auto_checkout_days',
+                'salary_month_days',
+                'total_working_days',
+                'total_present_days',
+                'total_absent_days',
+                'leave_days',
+                'late_days',
+                'early_leave_days',
+                'worked_on_leave_days',
+                'total_worked_hours',
+                'total_ot_hours',
+                'leave_summary',
+                'ot_hours',
+                'ot_amount',
+                'commission',
+                'allowances',
+                'manual_additions',
+                'worked_on_leave_pay',
+                'gross_salary',
+                'advances',
+                'total_advance_deduction',
+                'late_deduction',
+                'early_leave_deduction',
+                'half_day_deduction',
+                'no_pay_deduction',
+                'own_bike_deduction',
+                'total_job_deduction',
+                'other_deductions',
+                'total_other_deduction',
+                'manual_deductions',
+                'deductions',
+                'total_deductions',
+                'epf_employee',
+                'epf_company',
+                'etf_company',
+                'net_payable',
+                'paid_amount',
+                'balance_amount',
+                'overpaid_amount',
+                'calculation_snapshot',
             ];
             // Drafts never record money movement. Payments are posted only through salaryPay,
             // which also creates the account-ledger transaction.
@@ -797,7 +909,7 @@ class TechnicianController extends Controller
             $calculation['balance_amount'] = $calculation['net_payable'];
             $calculation['overpaid_amount'] = 0;
             $sheet = TechnicianSalarySheet::create(Arr::only($calculation, $sheetFields) + [
-                'number' => 'PAY-'.now()->format('ymd').'-'.Str::upper(Str::random(5)),
+                'number' => 'PAY-' . now()->format('ymd') . '-' . Str::upper(Str::random(5)),
                 'technician_id' => $technician->id,
                 'payment_method' => $data['payment_method'] ?? null,
                 'payment_date' => $data['payment_date'] ?? null,
@@ -806,7 +918,9 @@ class TechnicianController extends Controller
                 'created_by' => auth()->id(),
             ]);
             TechnicianContribution::create([
-                'technician_id' => $technician->id, 'salary_sheet_id' => $sheet->id, 'month' => $calculation['salary_month'] ?? $calculation['period_start'],
+                'technician_id' => $technician->id,
+                'salary_sheet_id' => $sheet->id,
+                'month' => $calculation['salary_month'] ?? $calculation['period_start'],
             ] + $calculation['calculation_snapshot']['contributions']);
             if ((float) ($data['manual_additions'] ?? 0) > 0) {
                 $sheet->additions()->create(['technician_id' => $technician->id, 'addition_name' => ($data['addition_name'] ?? null) ?: 'Manual addition', 'amount' => $data['manual_additions'], 'reason' => $data['addition_reason'] ?? null, 'addition_date' => today(), 'created_by' => auth()->id()]);
@@ -856,7 +970,9 @@ class TechnicianController extends Controller
         })->values();
 
         return response()->json([
-            'editable' => $editable, 'rows' => $rows, 'paid_amount' => (float) $sheet->paid_amount,
+            'editable' => $editable,
+            'rows' => $rows,
+            'paid_amount' => (float) $sheet->paid_amount,
             'balance_amount' => max(0, (float) $sheet->balance_amount),
             'net_before_repairs' => round((float) $sheet->net_payable + (float) $snapshotItems->sum('amount'), 2),
         ]);
@@ -873,7 +989,8 @@ class TechnicianController extends Controller
             'payment_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'payment_note' => ['nullable', 'max:1000'],
             'repair_selection_reviewed' => ['nullable', 'boolean'],
-            'bike_installments' => ['nullable', 'array'], 'bike_installments.*' => ['numeric', 'min:0', 'decimal:0,2'],
+            'bike_installments' => ['nullable', 'array'],
+            'bike_installments.*' => ['numeric', 'min:0', 'decimal:0,2'],
         ]);
 
         return DB::transaction(function () use ($sheet, $data, $request, $calculator) {
@@ -952,16 +1069,21 @@ class TechnicianController extends Controller
 
     public function salaryShow(TechnicianSalarySheet $sheet, SalarySheetDetailService $details)
     {
-        return view('technicians.salary-show', ['sheet' => $sheet->load(['technician', 'additions', 'paymentDeductions']),
+        return view('technicians.salary-show', [
+            'sheet' => $sheet->load(['technician', 'additions', 'paymentDeductions']),
             'attendanceRows' => collect($details->attendanceRows($sheet))->keyBy('date'),
-            'attendanceChanged' => $details->draftAttendanceChanged($sheet)]);
+            'attendanceChanged' => $details->draftAttendanceChanged($sheet)
+        ]);
     }
 
     public function salaryAdjustment(Request $request, TechnicianSalarySheet $sheet, SalarySheetDetailService $details)
     {
-        $data = $request->validate(['type' => ['required', Rule::in(['addition', 'deduction'])],
-            'description' => ['required', 'string', 'max:150'], 'reason' => ['nullable', 'string', 'max:500'],
-            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2', 'max:999999999999.99']]);
+        $data = $request->validate([
+            'type' => ['required', Rule::in(['addition', 'deduction'])],
+            'description' => ['required', 'string', 'max:150'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2', 'max:999999999999.99']
+        ]);
         $details->addAdjustment($sheet, $data);
 
         return back()->with('success', 'Salary adjustment saved and included on the payslip.');
@@ -977,8 +1099,10 @@ class TechnicianController extends Controller
 
     public function salarySlip(TechnicianSalarySheet $sheet, SalarySheetDetailService $details)
     {
-        return view('technicians.salary-slip', ['sheet' => $sheet->load(['technician', 'preparedBy', 'additions', 'paymentDeductions', 'sourceDeductions', 'advancesUsed', 'repairPayments']),
-            'attendanceChanged' => $details->draftAttendanceChanged($sheet)]);
+        return view('technicians.salary-slip', [
+            'sheet' => $sheet->load(['technician', 'preparedBy', 'additions', 'paymentDeductions', 'sourceDeductions', 'advancesUsed', 'repairPayments']),
+            'attendanceChanged' => $details->draftAttendanceChanged($sheet)
+        ]);
     }
 
     public function advances(Request $request)
@@ -997,8 +1121,8 @@ class TechnicianController extends Controller
         return view('technicians.advances', [
             'editingAdvance' => $editingAdvance,
             'advances' => TechnicianAdvance::with(['technician', 'account'])->where('status', '!=', 'Cancelled')->latest('payment_date')->latest('id')->paginate(15),
-            'technicians' => Technician::where(fn ($query) => $query->where('active', true)->orWhere('id', $editingAdvance?->technician_id))->orderBy('name')->get(),
-            'accounts' => Account::where(fn ($query) => $query->where('active', true)->orWhere('id', $editingAdvance?->account_id))->get(),
+            'technicians' => Technician::where(fn($query) => $query->where('active', true)->orWhere('id', $editingAdvance?->technician_id))->orderBy('name')->get(),
+            'accounts' => Account::where(fn($query) => $query->where('active', true)->orWhere('id', $editingAdvance?->account_id))->get(),
             'stats' => [
                 'today' => TechnicianAdvance::whereDate('payment_date', today())->where('status', '!=', 'Cancelled')->sum('amount'),
                 'month' => TechnicianAdvance::whereBetween('payment_date', [today()->startOfMonth()->toDateString(), today()->endOfMonth()->toDateString()])->where('status', '!=', 'Cancelled')->sum('amount'),
@@ -1012,7 +1136,7 @@ class TechnicianController extends Controller
     {
         $data = $this->advanceData($request);
         DB::transaction(function () use ($data) {
-            $advance = TechnicianAdvance::create(array_merge($data, ['number' => 'ADV-'.now()->format('ymd').'-'.Str::upper(Str::random(5)), 'created_by' => auth()->id()]));
+            $advance = TechnicianAdvance::create(array_merge($data, ['number' => 'ADV-' . now()->format('ymd') . '-' . Str::upper(Str::random(5)), 'created_by' => auth()->id()]));
 
             $this->postAdvanceLedger($advance);
         });
@@ -1067,10 +1191,10 @@ class TechnicianController extends Controller
     private function advanceData(Request $request, ?TechnicianAdvance $advance = null): array
     {
         $data = $request->validate([
-            'technician_id' => ['required', Rule::exists('technicians', 'id')->whereNull('deleted_at')->where(fn ($query) => $query->where('active', true)->orWhere('id', $advance?->technician_id))],
+            'technician_id' => ['required', Rule::exists('technicians', 'id')->whereNull('deleted_at')->where(fn($query) => $query->where('active', true)->orWhere('id', $advance?->technician_id))],
             'payment_date' => ['required', 'date_format:Y-m-d'],
             'amount' => ['required', 'numeric', 'min:0.01', 'decimal:0,2', 'max:999999999999.99'],
-            'account_id' => ['required', Rule::exists('accounts', 'id')->where('shop_type', session('shop_mode', 'workshop'))->where(fn ($query) => $query->where('active', true)->orWhere('id', $advance?->account_id))],
+            'account_id' => ['required', Rule::exists('accounts', 'id')->where('shop_type', session('shop_mode', 'workshop'))->where(fn($query) => $query->where('active', true)->orWhere('id', $advance?->account_id))],
             'payment_method' => ['required', 'string', 'max:50'],
             'deduct_month' => ['required', 'date_format:Y-m'],
             'note' => ['nullable', 'string', 'max:1000'],
@@ -1112,10 +1236,14 @@ class TechnicianController extends Controller
     private function auditAdvance(TechnicianAdvance $advance, string $event, array $oldValues): void
     {
         AuditLog::create([
-            'user_id' => auth()->id(), 'event' => $event,
-            'auditable_type' => $advance->getMorphClass(), 'auditable_id' => $advance->id,
-            'old_values' => $oldValues, 'new_values' => $advance->getAttributes(),
-            'ip_address' => request()->ip(), 'user_agent' => request()->userAgent(),
+            'user_id' => auth()->id(),
+            'event' => $event,
+            'auditable_type' => $advance->getMorphClass(),
+            'auditable_id' => $advance->id,
+            'old_values' => $oldValues,
+            'new_values' => $advance->getAttributes(),
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->userAgent(),
         ]);
     }
 
@@ -1142,24 +1270,32 @@ class TechnicianController extends Controller
             'records' => TechnicianBikeDeduction::with(['technician', 'bike', 'jobCard', 'invoice'])->latest()->paginate(15),
             'technicians' => $this->technicians(),
             'bikes' => Bike::with('intakes.jobCard.invoice', 'quickJobs.invoice')->where('is_technician_bike', true)->get(),
-            'stats' => ['total' => $plans->sum('total_amount'), 'deducted' => $plans->sum('deducted_amount'),
+            'stats' => [
+                'total' => $plans->sum('total_amount'),
+                'deducted' => $plans->sum('deducted_amount'),
                 'pending' => $plans->where('status', 'Active')->sum('recoverable_balance'),
-                'active' => $plans->where('status', 'Active')->where('recoverable_balance', '>', 0)->count()],
+                'active' => $plans->where('status', 'Active')->where('recoverable_balance', '>', 0)->count()
+            ],
         ]);
     }
 
     public function bikeDeductionStore(Request $request)
     {
         $data = $request->validate([
-            'technician_id' => ['required', 'exists:technicians,id'], 'bike_id' => ['nullable', 'exists:bikes,id'],
-            'job_card_id' => ['required', 'exists:job_cards,id'], 'total_amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
+            'technician_id' => ['required', 'exists:technicians,id'],
+            'bike_id' => ['nullable', 'exists:bikes,id'],
+            'job_card_id' => ['required', 'exists:job_cards,id'],
+            'total_amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
             'deduction_type' => ['required', Rule::in(['Full deduction', 'Partial deduction', 'Monthly installment'])],
             'installment_amount' => ['nullable', 'numeric', 'gt:0', 'decimal:0,2'],
-            'start_month' => ['required', 'date_format:Y-m'], 'note' => ['nullable', 'max:1000'],
+            'start_month' => ['required', 'date_format:Y-m'],
+            'note' => ['nullable', 'max:1000'],
         ]);
         $job = JobCard::findOrFail($data['job_card_id']);
-        if ((int) $job->repair_staff?->id !== (int) $data['technician_id'] ||
-            (! empty($data['bike_id']) && (int) $job->bike?->id !== (int) $data['bike_id'])) {
+        if (
+            (int) $job->repair_staff?->id !== (int) $data['technician_id'] ||
+            (! empty($data['bike_id']) && (int) $job->bike?->id !== (int) $data['bike_id'])
+        ) {
             throw ValidationException::withMessages(['job_card_id' => 'Select a repair job belonging to this staff member and bike.']);
         }
         app(StaffBikeRepairService::class)->createPlan($job, $data);
@@ -1170,7 +1306,7 @@ class TechnicianController extends Controller
     public function contributions(Request $request)
     {
         $query = TechnicianContribution::with('technician')
-            ->whereHas('salarySheet', fn ($q) => $q->whereIn('status', ['Finalized', 'Partially Paid', 'Paid']));
+            ->whereHas('salarySheet', fn($q) => $q->whereIn('status', ['Finalized', 'Partially Paid', 'Paid']));
         $records = (clone $query)->latest('month')->paginate(20);
         $month = (clone $query)->whereBetween('month', [today()->startOfMonth()->toDateString(), today()->endOfMonth()->toDateString()]);
 
@@ -1198,7 +1334,7 @@ class TechnicianController extends Controller
             $from = null;
             $to = null;
             if ($request->month) {
-                $historyPeriod = $salaryCycle->previewSalaryPeriod($request->month.'-01', $historyStaff);
+                $historyPeriod = $salaryCycle->previewSalaryPeriod($request->month . '-01', $historyStaff);
                 $from = Carbon::parse($historyPeriod['salary_period_start'])->startOfDay();
                 $to = Carbon::parse($historyPeriod['salary_period_end'])->endOfDay();
             } elseif ($request->from || $request->to) {
@@ -1273,26 +1409,26 @@ class TechnicianController extends Controller
             $workedJobsFrom = $separateJobsRange ? ($request->filled('jobs_from') ? Carbon::parse($request->jobs_from)->startOfDay() : null) : $from;
             $workedJobsTo = $separateJobsRange ? ($request->filled('jobs_to') ? Carbon::parse($request->jobs_to)->endOfDay() : null) : $to;
             if ($technician) {
-                $financialHistory = $technician->advances->map(fn ($advance) => [
+                $financialHistory = $technician->advances->map(fn($advance) => [
                     'date' => Carbon::parse($advance->payment_date)->toDateString(),
                     'display_date' => Carbon::parse($advance->payment_date)->format('d M Y'),
-                    'label' => 'Advance '.$advance->number,
+                    'label' => 'Advance ' . $advance->number,
                     'amount' => $advance->amount,
                     'status' => $advance->status,
-                    'key' => 'advance-'.sprintf('%020d', $advance->id),
-                ])->toBase()->concat($technician->bikeDeductions->map(fn ($deduction) => [
+                    'key' => 'advance-' . sprintf('%020d', $advance->id),
+                ])->toBase()->concat($technician->bikeDeductions->map(fn($deduction) => [
                     'date' => Carbon::parse($deduction->start_month)->toDateString(),
                     'display_date' => Carbon::parse($deduction->start_month)->format('M Y'),
-                    'label' => 'Bike '.$deduction->bike?->number,
+                    'label' => 'Bike ' . $deduction->bike?->number,
                     'amount' => $deduction->recoverable_balance,
                     'status' => $deduction->status,
-                    'key' => 'bike-'.sprintf('%020d', $deduction->id),
+                    'key' => 'bike-' . sprintf('%020d', $deduction->id),
                 ]))->sortBy([['date', 'asc'], ['key', 'asc']])->values();
                 $workedJobs = $separateJobsRange
                     ? $technician->jobs()->with('intake.bike.customer', 'invoice')
-                        ->when($workedJobsFrom, fn ($q) => $q->where('created_at', '>=', $workedJobsFrom))
-                        ->when($workedJobsTo, fn ($q) => $q->where('created_at', '<=', $workedJobsTo))
-                        ->latest('created_at')->latest('id')->get()
+                    ->when($workedJobsFrom, fn($q) => $q->where('created_at', '>=', $workedJobsFrom))
+                    ->when($workedJobsTo, fn($q) => $q->where('created_at', '<=', $workedJobsTo))
+                    ->latest('created_at')->latest('id')->get()
                     : $technician->jobs->sortByDesc('created_at')->values();
                 $jobCommissions = TechnicianCommission::where('technician_id', $technician->id)
                     ->whereIn('job_card_id', $workedJobs->modelKeys())
