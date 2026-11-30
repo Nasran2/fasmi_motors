@@ -259,14 +259,14 @@ class SalaryCalculationService
 
     public function calculateNetPayable(float $grossSalary, float $totalDeductions): float
     {
-        return max(0, round($grossSalary - $totalDeductions, 2));
+        return round($grossSalary - $totalDeductions, 2);
     }
 
     public function calculateBalance(float $netPayable, float $paidAmount): array
     {
         $balance = round($netPayable - $paidAmount, 2);
 
-        return ['balance' => $balance, 'overpaid_amount' => max(0, -$balance)];
+        return ['balance' => $balance, 'overpaid_amount' => max(0, round($paidAmount - max(0, $netPayable), 2))];
     }
 
     public function generateSalaryPreview(int $technicianId, CarbonInterface|string $month, array $custom = []): array
@@ -339,10 +339,7 @@ class SalaryCalculationService
         $manualItems = collect($pendingDeductions['items'])->where('kind', 'technician_deduction');
         $deductionParts['job_bike'] = (float) $manualItems->sum('amount');
         $fixedDeductions = $this->calculateTotalDeductions($deductionParts);
-        if (! $isPreview && $fixedDeductions > $gross) {
-            throw ValidationException::withMessages(['bike_installments' => 'Deductions exceed gross salary. Reduce the selected deductions before saving.']);
-        }
-        $availableForDebt = round(max(0, $gross - $fixedDeductions), 2);
+        $availableForDebt = round($gross - $fixedDeductions, 2);
         $debt = $settledSheet ? [
             'items' => data_get($settledSheet->calculation_snapshot, 'old_balances', []),
             'repairs' => collect($pendingDeductions['items'])->where('kind', 'bike_installment')->values()->all(),
@@ -357,10 +354,10 @@ class SalaryCalculationService
             $deductionParts['job_bike'] = $pendingDeductions['total_amount'] = (float) $settledSheet->total_job_deduction;
         }
         $totalDeductions = $this->calculateTotalDeductions($deductionParts);
-        if ($settledSheet && $totalDeductions > $gross) {
-            throw ValidationException::withMessages(['reason' => 'Recalculation would make deductions exceed gross salary. Correct the applied deductions before recalculating; no changes were saved.']);
-        }
         $net = $this->calculateNetPayable($gross, $totalDeductions);
+        $debt['summary']['salary_shortfall'] = max(0, -$net);
+        $debt['summary']['balance_carried_forward'] = round(
+            (float) ($debt['summary']['remaining_old_balance'] ?? 0) + (float) ($debt['summary']['remaining_repair_balance'] ?? 0) + max(0, -$net), 2);
         $balance = $this->calculateBalance($net, $paidAmount);
         $technicianData = $this->getTechnicianSalaryData($technician->id);
         $otBasis = $paymentSettings->ot_calculation_type === 'Fixed amount per slab'
@@ -473,6 +470,7 @@ class SalaryCalculationService
         $delta = round($debt['summary']['applied_repair'] - $oldRepair, 2);
         $total = round($fixed + $debt['summary']['deducted_this_month'], 2);
         $net = round((float) $sheet->gross_salary - $total, 2);
+        $snapshot = app(SalaryBalanceService::class)->restate($snapshot, (float) $sheet->gross_salary, $total);
         $sheet->update([
             'own_bike_deduction' => round((float) $sheet->own_bike_deduction + $delta, 2),
             'total_job_deduction' => round((float) $sheet->total_job_deduction + $delta, 2),
@@ -582,6 +580,7 @@ class SalaryCalculationService
                 ]);
             }
             $sheet->update(['status' => 'Finalized', 'finalized_at' => now(), 'finalized_by' => $userId]);
+            app(SalaryBalanceService::class)->syncShortfall($sheet, $userId);
 
             return $sheet->fresh();
         });

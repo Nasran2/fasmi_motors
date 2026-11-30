@@ -86,7 +86,7 @@
 
                 <div class="mt-5 grid gap-4 border-t border-slate-100 pt-5 md:grid-cols-2">
                     <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4"><label class="flex cursor-pointer items-center gap-3 font-bold text-slate-800"><input type="checkbox" name="is_service" value="1" class="size-4 accent-red-600" onchange="document.getElementById('service-fields').classList.toggle('hidden',!this.checked)" @checked(old('is_service'))> Service job</label><p class="ml-7 mt-1 text-[11px] text-slate-400">Schedule the customer's next service reminder.</p><div id="service-fields" class="mt-3 {{ old('is_service') ? '' : 'hidden' }} grid gap-3 sm:grid-cols-2"><label><span class="label">Next service KM</span><input type="number" name="next_service_km" value="{{ old('next_service_km') }}" class="field" placeholder="Next service KM"></label><label><span class="label">Next service Date</span><input type="date" name="next_service_date" value="{{ old('next_service_date') }}" class="field"></label></div></div>
-                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4"><label class="flex cursor-pointer items-center gap-3 font-bold text-slate-800"><input type="checkbox" name="is_technician_bike" value="1" class="size-4 accent-red-600" onchange="document.getElementById('tech-field').classList.toggle('hidden',!this.checked)" @checked(old('is_technician_bike'))> Staff bike</label><p class="ml-7 mt-1 text-[11px] text-slate-400">Link this intake to an internal staff member.</p><select id="tech-field" name="technician_id" class="field mt-3 {{ old('is_technician_bike') ? '' : 'hidden' }}"><option value="">Select staff</option>@foreach($technicians as $t)<option value="{{ $t->id }}" @selected(old('technician_id')==$t->id)>{{ $t->name }}</option>@endforeach</select></div>
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4"><label class="flex cursor-pointer items-center gap-3 font-bold text-slate-800"><input type="checkbox" id="is_technician_bike" name="is_technician_bike" value="1" class="size-4 accent-red-600" onchange="document.getElementById('tech-field').classList.toggle('hidden',!this.checked)" @checked(old('is_technician_bike'))> Staff bike</label><p class="ml-7 mt-1 text-[11px] text-slate-400">Link this intake to an internal staff member.</p><select id="tech-field" name="technician_id" class="field mt-3 {{ old('is_technician_bike') ? '' : 'hidden' }}"><option value="">Select staff</option>@foreach($technicians as $t)<option value="{{ $t->id }}" @selected(old('technician_id')==$t->id)>{{ $t->name }}</option>@endforeach</select></div>
                 </div>
             </section>
 
@@ -139,6 +139,14 @@
                 document.getElementById('bike_number').value = item.number || '';
                 document.getElementById('bike_model').value = item.model || '';
                 document.getElementById('chassis_number').value = item.chassis_number || '';
+                const staffCheck = document.getElementById('is_technician_bike');
+                const techSelect = document.getElementById('tech-field');
+                if (staffCheck && techSelect) {
+                    const isStaff = Boolean(item.is_technician_bike);
+                    staffCheck.checked = isStaff;
+                    techSelect.classList.toggle('hidden', !isStaff);
+                    techSelect.value = isStaff && item.technician_id ? String(item.technician_id) : '';
+                }
                 if (item.customer) {
                     document.getElementById('phone').value = item.customer.phone || '';
                     document.getElementById('customer_name').value = item.customer.name || '';
@@ -200,8 +208,12 @@
                         const bikemodel = bike.model || '';
                         
                         let dueBadge = '';
+                        if (bike.is_technician_bike) {
+                            const techName = (bike.technician && bike.technician.name) ? ` (${bike.technician.name})` : '';
+                            dueBadge += `<div class="mt-1 mr-1 inline-flex items-center rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-500/20">Staff bike${techName}</div>`;
+                        }
                         if (bike.total_due && parseFloat(bike.total_due) > 0) {
-                            dueBadge = `<div class="mt-1 inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600 ring-1 ring-inset ring-red-500/10"><svg class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Due: Rs ${parseFloat(bike.total_due).toFixed(2)}</div>`;
+                            dueBadge += `<div class="mt-1 inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600 ring-1 ring-inset ring-red-500/10"><svg class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Due: Rs ${parseFloat(bike.total_due).toFixed(2)}</div>`;
                         }
                         
                         html += `

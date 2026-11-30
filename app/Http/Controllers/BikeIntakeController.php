@@ -125,7 +125,9 @@ class BikeIntakeController extends Controller
             $bike = Bike::with('customer')->where('number', strtoupper($v['bike_number']))->first();
             if ($bike) {
                 $bike->customer->update(['name' => $v['customer_name'] ?? $bike->customer->name, 'phone' => $phone !== '' ? $phone : $bike->customer->phone]);
-                $bike->update(['model' => $v['bike_model'], 'chassis_number' => $v['chassis_number'] ?? $bike->chassis_number, 'brand' => $r->brand, 'color' => $r->color, 'last_mileage' => $r->current_mileage, 'is_technician_bike' => $r->boolean('is_technician_bike'), 'technician_id' => $r->technician_id]);
+                $isStaffBike = $r->boolean('is_technician_bike') || (bool) $bike->is_technician_bike;
+                $staffTechId = $r->boolean('is_technician_bike') ? $r->technician_id : $bike->technician_id;
+                $bike->update(['model' => $v['bike_model'], 'chassis_number' => $v['chassis_number'] ?? $bike->chassis_number, 'brand' => $r->brand, 'color' => $r->color, 'last_mileage' => $r->current_mileage, 'is_technician_bike' => $isStaffBike, 'technician_id' => $staffTechId]);
             } else {
                 $customer = $phone !== '' ? Customer::where('phone', $phone)->first() : null;
                 if ($customer) {

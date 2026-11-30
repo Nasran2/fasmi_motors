@@ -90,11 +90,12 @@ class SalaryRepairCorrectionService
                 'total_job_deduction' => round((float) $sheet->total_job_deduction + $delta, 2),
                 'deductions' => round((float) $sheet->deductions + $delta, 2),
                 'total_deductions' => round((float) $sheet->total_deductions + $delta, 2),
-                'net_payable' => $net, 'balance_amount' => $balance, 'overpaid_amount' => max(0, -$balance),
+                'net_payable' => $net, 'balance_amount' => $balance, 'overpaid_amount' => max(0, round((float) $sheet->paid_amount - max(0, $net), 2)),
                 'status' => $status, 'paid_at' => $status === 'Paid' ? ($sheet->paid_at ?? now()) : null,
                 'calculation_snapshot' => $snapshot,
             ]);
             $this->syncOverpayment($sheet, trim($reason));
+            app(SalaryBalanceService::class)->syncShortfall($sheet, auth()->id());
             $payment->update(['amount' => $amount, 'received_amount' => 0, 'balance_after' => round((float) $invoice->due_amount - $delta, 2)]);
             $invoice->update(['paid_amount' => round((float) $invoice->paid_amount + $delta, 2), 'due_amount' => round((float) $invoice->due_amount - $delta, 2)]);
             app(SettlementService::class)->saveStatus($invoice);

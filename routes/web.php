@@ -233,6 +233,7 @@ Route::middleware(['auth', 'verified', 'active.user', 'route.permission', 'cashi
     Route::get('technicians/bike-repairs/{job}', [StaffBikeRepairController::class, 'show'])->name('technicians.bike-repairs.show');
     Route::post('technicians/bike-repairs/{job}/salary', [StaffBikeRepairController::class, 'store'])->name('technicians.bike-repairs.store');
     Route::put('technicians/bike-repairs/{job}/payment-arrangement', [StaffBikeRepairController::class, 'update'])->name('technicians.bike-repairs.update');
+    Route::post('technicians/bike-repairs/{job}/link', [StaffBikeRepairController::class, 'link'])->name('technicians.bike-repairs.link');
     Route::post('technicians/bike-deductions', [TechnicianController::class, 'bikeDeductionStore'])->name('technicians.bike-deductions.store');
     Route::get('technicians/contributions', [TechnicianController::class, 'contributions'])->name('technicians.contributions');
     Route::get('technicians/history', [TechnicianController::class, 'history'])->name('technicians.history');

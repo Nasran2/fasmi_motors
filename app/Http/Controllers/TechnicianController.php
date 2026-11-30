@@ -1023,6 +1023,9 @@ class TechnicianController extends Controller
             Technician::whereKey($sheet->technician_id)->lockForUpdate()->firstOrFail();
             $sheet = TechnicianSalarySheet::lockForUpdate()->findOrFail($sheet->id);
             abort_unless(in_array($sheet->status, ['Finalized', 'Partially Paid'], true), 422);
+            if ((float) $sheet->net_payable <= 0) {
+                throw ValidationException::withMessages(['amount' => 'No salary is payable. The staff member owes the negative balance to the shop.']);
+            }
             $paid = ((int) round((float) $sheet->paid_amount * 100) + (int) round((float) $data['amount'] * 100)) / 100;
             $date = Carbon::parse($data['payment_date'] ?? today())->setTimeFrom(now());
             $balance = round((float) $sheet->net_payable - $paid, 2);

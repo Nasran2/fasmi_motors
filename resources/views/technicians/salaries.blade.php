@@ -256,7 +256,7 @@
               <td class="px-4 py-3 text-emerald-600 font-bold">Rs. {{ number_format($sheet->paid_amount, 2) }}</td>
               <td class="px-4 py-3 text-red-600 font-bold">
                 @if($sheet->balance_amount < 0)
-                  Overpaid Rs. {{ number_format(abs($sheet->balance_amount), 2) }}
+                  Staff owes shop Rs. {{ number_format(abs($sheet->balance_amount), 2) }}
                 @else
                   Rs. {{ number_format($sheet->balance_amount, 2) }}
                 @endif
@@ -389,13 +389,12 @@
             input.closest('[data-repair-preview]').querySelector('[data-repair-balance]').textContent = salaryMoney((remaining - applied) / 100);
         });
         const total = fixed + appliedOld + appliedRepair;
-        const exceedsSalary = fixed > gross;
-        const net = Math.max(0, gross - total), balance = net - salaryCents(salaryPreviewData.paid_amount);
+        const net = gross - total, balance = net - salaryCents(salaryPreviewData.paid_amount);
         document.getElementById('preview-gross').textContent = salaryMoney(gross / 100);
         document.getElementById('preview-deductions').textContent = salaryMoney(total / 100);
         document.getElementById('preview-net').textContent = salaryMoney(net / 100);
-        document.getElementById('preview-balance-label').textContent = balance < 0 ? 'Overpaid' : 'Salary balance to pay';
-        document.getElementById('preview-balance').textContent = salaryMoney(Math.abs(balance) / 100);
+        document.getElementById('preview-balance-label').textContent = balance < 0 ? 'Staff owes shop' : 'Salary balance to pay';
+        document.getElementById('preview-balance').textContent = salaryMoney(balance / 100);
         document.getElementById('bike-deduction-preview-total').textContent = salaryMoney(appliedRepair / 100);
         document.getElementById('bike-deduction-preview-balance').textContent = salaryMoney((repairTotal - appliedRepair) / 100);
         document.getElementById('debt-recovery-preview').classList.toggle('hidden', oldTotal + repairTotal <= 0);
@@ -407,9 +406,9 @@
             : 'Other deductions are applied first, then old balances and repairs. Remaining debt is offered next month; choose the amount to deduct then.';
         document.getElementById('repair-deduction-warning').textContent = invalid ? 'An amount is invalid or exceeds its outstanding balance.' : '';
         const blocked = salaryPreviewData.existing_sheet_status && !(salaryPreviewData.existing_sheet_status === 'Draft' && salaryPreviewData.existing_sheet_can_replace);
-        document.getElementById('save-draft-btn').disabled = salaryPreviewLoading || salaryPreviewFailed || invalid || exceedsSalary || Boolean(blocked);
+        document.getElementById('save-draft-btn').disabled = salaryPreviewLoading || salaryPreviewFailed || invalid || Boolean(blocked);
         showSalarySaveAlert('salary-save-alert', invalid ? 'Cannot save: correct the highlighted deduction amounts.'
-            : exceedsSalary ? 'Cannot save: ordinary deductions exceed salary. Enter recoverable old debts in Old balance owed to shop instead of Manual Deductions.' : '');
+            : net < 0 ? `This draft can be saved. Staff owes the shop ${salaryMoney(-net / 100)}. Finalizing carries this debt into the next salary month.` : '');
     }
 
     function loadSalaryPreview() {
@@ -591,8 +590,8 @@
         document.getElementById('preview-gross').textContent = money(data.gross_salary);
         document.getElementById('preview-deductions').textContent = money(data.total_deductions);
         document.getElementById('preview-net').textContent = money(data.net_payable);
-        document.getElementById('preview-balance-label').textContent = parseFloat(data.balance_amount || 0) < 0 ? 'Overpaid' : 'Balance';
-        document.getElementById('preview-balance').textContent = money(Math.abs(parseFloat(data.balance_amount || 0)));
+        document.getElementById('preview-balance-label').textContent = parseFloat(data.balance_amount || 0) < 0 ? 'Staff owes shop' : 'Balance';
+        document.getElementById('preview-balance').textContent = money(parseFloat(data.balance_amount || 0));
     }
 
     let repairPaymentRequest = 0;

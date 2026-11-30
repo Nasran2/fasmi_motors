@@ -285,3 +285,45 @@ test('changing a staff bike bill date updates the job created date, job list dat
         ->assertJsonPath('pending_deductions.items.0.job_number', $job->number)
         ->assertJsonPath('own_bike_deduction', 1600);
 });
+
+test('new bike intake preserves existing staff bike ownership and unlinked jobs can be linked to staff recovery', function () {
+    $customer = Customer::create(['name' => $this->owner->name, 'phone' => '0779991122']);
+    $bike = $customer->bikes()->create([
+        'number' => 'BAA-9398',
+        'model' => 'CT100',
+        'is_technician_bike' => true,
+        'technician_id' => $this->owner->id,
+    ]);
+
+    // Creating a second intake for the same bike without ticking Staff bike must NOT wipe out staff ownership.
+    $this->post(route('intakes.store'), [
+        'bike_number' => 'BAA-9398',
+        'bike_model' => 'CT100',
+        'phone' => '0779991122',
+        'customer_name' => $this->owner->name,
+        'complaint' => 'Oil service',
+    ])->assertSessionHasNoErrors();
+
+    $bike->refresh();
+    expect($bike->is_technician_bike)->toBeTrue()
+        ->and((int) $bike->technician_id)->toBe($this->owner->id);
+
+    $intake = BikeIntake::latest('id')->firstOrFail();
+    $this->post(route('jobs.store'), ['bike_intake_id' => $intake->id, 'main_technician_id' => $this->owner->id, 'priority' => 'Normal'])->assertSessionHasNoErrors();
+    $secondJob = JobCard::latest('id')->firstOrFail();
+    expect($secondJob->repair_staff?->id)->toBe($this->owner->id);
+    $this->get(route('jobs.show', $secondJob))->assertOk()->assertSeeText('Staff bike payment');
+
+    // If a bike/job was saved without a staff bike link, it can be linked directly from the job card.
+    $bike->update(['is_technician_bike' => false, 'technician_id' => null]);
+    $unlinkedIntake = BikeIntake::create(['intake_number' => 'IN-UNLINKED', 'bike_id' => $bike->id, 'complaint' => 'Checkup', 'created_by' => auth()->id()]);
+    $this->post(route('jobs.store'), ['bike_intake_id' => $unlinkedIntake->id, 'main_technician_id' => $this->owner->id, 'priority' => 'Normal'])->assertSessionHasNoErrors();
+    $unlinkedJob = JobCard::latest('id')->firstOrFail();
+    $unlinkedJob->update(['service_total' => 1600]);
+    $this->post(route('jobs.invoice', $unlinkedJob), ['paid_amount' => 0])->assertSessionHasNoErrors();
+    $this->get(route('jobs.show', $unlinkedJob->fresh()))->assertOk()->assertSeeText('Link as Staff Bike');
+    $this->post(route('technicians.bike-repairs.link', $unlinkedJob), ['technician_id' => $this->owner->id])->assertSessionHasNoErrors();
+    expect($unlinkedJob->fresh()->repair_staff?->id)->toBe($this->owner->id)
+        ->and($bike->fresh()->is_technician_bike)->toBeTrue();
+    $this->get(route('jobs.show', $unlinkedJob->fresh()))->assertOk()->assertSeeText('Staff bike payment');
+});

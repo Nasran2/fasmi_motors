@@ -16,6 +16,16 @@ class TechnicianSalarySheet extends Model
 {
     protected $guarded = [];
 
+    public function getSalaryShortfallAttribute(): float
+    {
+        return max(0, round(-(float) $this->net_payable, 2));
+    }
+
+    public function getCashPayableAttribute(): float
+    {
+        return max(0, (float) $this->net_payable);
+    }
+
     public function getOldBalanceDeductionAttribute(): float
     {
         return round((float) collect(data_get($this->calculation_snapshot, 'old_balances', []))->sum('amount'), 2);

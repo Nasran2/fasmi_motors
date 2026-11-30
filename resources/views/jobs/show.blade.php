@@ -163,7 +163,25 @@
             </div>
             @endif
         </dl>
-        @if($staffRepairSummary) @include('technicians.partials.repair-payment-summary') @endif
+        @if($staffRepairSummary)
+            @include('technicians.partials.repair-payment-summary')
+        @elseif($job->invoice && $job->invoice->status !== 'Cancelled' && $job->status !== 'Cancelled' && auth()->user()->canAccess('technician.bike_deductions'))
+            <details class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <summary class="cursor-pointer text-xs font-extrabold text-blue-700">Staff bike? Link to staff member for salary recovery</summary>
+                <form method="POST" action="{{ route('technicians.bike-repairs.link', $job) }}" class="mt-3 space-y-3">
+                    @csrf<x-submission-token/>
+                    <label class="block"><span class="label">Staff bike owner</span>
+                        <select name="technician_id" class="field" required>
+                            <option value="">Select staff member</option>
+                            @foreach(\App\Models\Technician::where('active', true)->orderBy('name')->get() as $staffMember)
+                                <option value="{{ $staffMember->id }}" @selected((int) $job->main_technician_id === (int) $staffMember->id || ($job->customer?->name && strcasecmp($staffMember->name, $job->customer->name) === 0))>{{ $staffMember->name }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <button class="btn-secondary w-full">Link as Staff Bike</button>
+                </form>
+            </details>
+        @endif
         <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <input type="hidden" name="show_previous_balance_on_bill" form="job-update-form" :value="includePreviousBalance ? 1 : 0" value="{{ $job->show_previous_balance_on_bill ? 1 : 0 }}">
             <label class="flex items-start gap-2 text-sm font-semibold text-slate-700">

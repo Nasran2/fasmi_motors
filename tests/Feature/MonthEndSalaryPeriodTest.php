@@ -104,6 +104,10 @@ it('uses the same boundary dates in preview attendance exports history details s
     foreach (['technicians.salaries.show', 'technicians.salaries.slip'] as $route) {
         $this->get(route($route, $sheet))->assertOk()->assertSeeText('31 Oct 2026')->assertSeeText('29 Nov 2026');
     }
+    $this->get(route('technicians.salaries.slip', $sheet))
+        ->assertOk()
+        ->assertSee('margin: 8mm', false)
+        ->assertSee('fitPayslipToSinglePage', false);
     $this->get(route('technicians.salaries.show', $sheet))
         ->assertOk()
         ->assertSee('badge-sent', false)

@@ -6,6 +6,7 @@ use App\Models\JobCard;
 use App\Models\Technician;
 use App\Services\StaffBikeRepairService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class StaffBikeRepairController extends Controller
@@ -62,5 +63,28 @@ class StaffBikeRepairController extends Controller
         $repairs->updateArrangement($job, $data);
 
         return back()->with('success', 'Payment arrangement updated. Amounts already deducted from salary remain recorded against their paysheets.');
+    }
+
+    public function link(Request $request, JobCard $job)
+    {
+        $data = $request->validate([
+            'technician_id' => ['required', 'integer', Rule::exists('technicians', 'id')->whereNull('deleted_at')],
+        ]);
+
+        DB::transaction(function () use ($job, $data) {
+            $job = JobCard::lockForUpdate()->findOrFail($job->id);
+            $job->update([
+                'is_staff_bike' => true,
+                'staff_bike_owner_id' => $data['technician_id'],
+            ]);
+            if ($job->bike && $job->bike->exists) {
+                $job->bike->update([
+                    'is_technician_bike' => true,
+                    'technician_id' => $data['technician_id'],
+                ]);
+            }
+        });
+
+        return back()->with('success', 'Staff bike linked to this job card. Select Deduct from salary below if recovering from salary.');
     }
 }

@@ -51,7 +51,7 @@ class SalarySheetDetailService
                 throw ValidationException::withMessages(['amount' => 'The adjusted salary total exceeds the supported amount.']);
             }
             $net = round($gross - $deductions, 2);
-            if ($net < 0 || $net < (float) $sheet->paid_amount) {
+            if ((float) $sheet->paid_amount > 0 && $net < (float) $sheet->paid_amount) {
                 throw ValidationException::withMessages(['amount' => 'This deduction exceeds the remaining salary available.']);
             }
             ($addition ? $sheet->additions() : $sheet->paymentDeductions())->create([
@@ -74,6 +74,9 @@ class SalarySheetDetailService
                 'status' => $sheet->status === 'Partially Paid' && $balance == 0 ? 'Paid' : $sheet->status,
                 'paid_at' => $sheet->status === 'Partially Paid' && $balance == 0 ? now() : $sheet->paid_at,
                 'calculation_snapshot' => $snapshot]);
+            if ($sheet->status !== 'Draft') {
+                app(SalaryBalanceService::class)->syncShortfall($sheet, auth()->id());
+            }
             $this->audit($sheet, 'Salary Adjustment Added', $before, $data);
         }, 3);
     }
@@ -138,6 +141,7 @@ class SalarySheetDetailService
             $sheet->update(Arr::only($values, array_keys($sheet->getAttributes())));
             if ($finalized) {
                 app(SalaryRepairCorrectionService::class)->syncOverpayment($sheet, $reason);
+                app(SalaryBalanceService::class)->syncShortfall($sheet, auth()->id());
             }
             TechnicianContribution::where('salary_sheet_id', $sheet->id)->update($values['calculation_snapshot']['contributions']);
             $this->audit($sheet, 'Salary Recalculated', $before, ['reason' => $reason, 'payments_preserved' => true]);

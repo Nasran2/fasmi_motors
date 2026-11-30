@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class SalaryBalanceService
 {
-    public const SOURCES = ['salary_old_balance', 'salary_overpayment'];
+    public const SOURCES = ['salary_old_balance', 'salary_overpayment', 'salary_shortfall'];
 
     public function restate(array $snapshot, float $gross, float $deductions): array
     {
@@ -26,12 +26,14 @@ class SalaryBalanceService
             + (float) $repairs->sum(fn ($row) => $row['requested_amount'] ?? $row['amount']);
         $total = (float) $old->sum('remaining_balance') + (float) $repairs->sum('remaining_balance');
         $raw = round($gross - ($deductions - $appliedOld - $appliedRepair) - $requested, 2);
+        $salaryShortfall = max(0, round($deductions - $gross, 2));
         $snapshot['debt_summary'] = array_replace($snapshot['debt_summary'], [
             'total_owed' => round($total, 2), 'applied_old_balance' => round($appliedOld, 2), 'applied_repair' => round($appliedRepair, 2),
             'deducted_this_month' => round($appliedOld + $appliedRepair, 2), 'requested_recovery' => round($requested, 2),
             'remaining_old_balance' => round((float) $old->sum('remaining_balance') - $appliedOld, 2),
             'remaining_repair_balance' => round((float) $repairs->sum('remaining_balance') - $appliedRepair, 2),
-            'balance_carried_forward' => round($total - $appliedOld - $appliedRepair, 2), 'requested_salary_balance' => $raw,
+            'salary_shortfall' => $salaryShortfall,
+            'balance_carried_forward' => round($total - $appliedOld - $appliedRepair + $salaryShortfall, 2), 'requested_salary_balance' => $raw,
             'shortfall' => max(0, -$raw),
         ]);
 
@@ -46,6 +48,7 @@ class SalaryBalanceService
             ->where('status', 'pending')->whereDate('deduction_date', '<=', $period['salary_period_end'])
             ->orderBy('deduction_date')->orderBy('id')->get()->filter(fn ($row) => $row->amount > $row->recovered_amount)
             ->map(fn ($row) => ['id' => $row->id, 'description' => $row->deduction_name, 'reference' => $row->reference_no,
+                'source_type' => $row->source_type,
                 'note' => $row->reason, 'remaining_balance' => round($row->amount - $row->recovered_amount, 2),
                 'amount' => 0.0, 'requested_amount' => 0.0])->values()->all();
     }
@@ -71,7 +74,8 @@ class SalaryBalanceService
         $capacity = max(0, (int) round($available * 100));
         $requested = 0;
         foreach ($items as &$item) {
-            $choice = $item['id'] === 'new' ? ($inputs['old_balance_deduction'] ?? 0) : ($choices[$item['id']] ?? 0);
+            $choice = $item['id'] === 'new' ? ($inputs['old_balance_deduction'] ?? 0)
+                : ($choices[$item['id']] ?? (($item['source_type'] ?? null) === 'salary_shortfall' ? $item['remaining_balance'] : 0));
             $amount = (int) round((float) $choice * 100);
             if ($amount < 0 || $amount > (int) round($item['remaining_balance'] * 100)) {
                 throw ValidationException::withMessages(['old_balance_installments' => 'Choose an old balance deduction between zero and its remaining balance.']);
@@ -141,6 +145,10 @@ class SalaryBalanceService
 
     public function reopen(TechnicianSalarySheet $sheet): void
     {
+        $shortfall = TechnicianDeduction::where('source_type', 'salary_shortfall')->where('source_id', $sheet->id)->lockForUpdate()->first();
+        if ($shortfall && (float) $shortfall->recovered_amount > 0) {
+            throw ValidationException::withMessages(['reason' => 'A later paysheet recovered this salary debt. Reopen that later paysheet first.']);
+        }
         $own = TechnicianDeduction::where('source_type', 'salary_old_balance')->where('source_id', $sheet->id)->first();
         if ($own && TechnicianSalarySheet::where('technician_id', $sheet->technician_id)->where('period_end', '>', $sheet->period_end)
             ->whereIn('status', ['Finalized', 'Partially Paid', 'Paid'])->exists()) {
@@ -153,5 +161,45 @@ class SalaryBalanceService
             $recovery->delete();
         }
         $own?->delete();
+        $shortfall?->delete();
+    }
+
+    public function syncShortfall(TechnicianSalarySheet $sheet, ?int $userId): void
+    {
+        $carry = TechnicianDeduction::where('technician_id', $sheet->technician_id)
+            ->where('source_type', 'salary_shortfall')->where('source_id', $sheet->id)->lockForUpdate()->first();
+        $amount = $sheet->salary_shortfall;
+        if ($carry && (float) $carry->recovered_amount > 0) {
+            if (round((float) $carry->amount, 2) !== $amount) {
+                throw ValidationException::withMessages(['reason' => 'A later paysheet recovered this salary debt. Reopen that later paysheet before changing the debt.']);
+            }
+
+            return;
+        }
+        if ($amount <= 0) {
+            $carry?->update(['status' => 'cancelled', 'updated_by' => $userId]);
+
+            return;
+        }
+        TechnicianDeduction::updateOrCreate(
+            ['technician_id' => $sheet->technician_id, 'source_type' => 'salary_shortfall', 'source_id' => $sheet->id],
+            ['reference_no' => $sheet->number, 'deduction_name' => 'Salary balance owed to shop · '.$sheet->number,
+                'amount' => $amount, 'recovered_amount' => 0,
+                'reason' => 'Deductions exceeded earnings. Carried to the next salary month.',
+                'deduction_date' => $sheet->period_end->copy()->addDay(), 'status' => 'pending',
+                'created_by' => $carry->created_by ?? $userId, 'updated_by' => $userId],
+        );
+    }
+
+    public function profileBalances(int $staffId): array
+    {
+        $confirmed = TechnicianDeduction::where('technician_id', $staffId)->whereIn('source_type', self::SOURCES)
+            ->where('status', 'pending')->whereColumn('amount', '>', 'recovered_amount')->orderBy('deduction_date')->get();
+        $drafts = TechnicianSalarySheet::where('technician_id', $staffId)->where('status', 'Draft')->where('net_payable', '<', 0)->orderBy('period_end')->get();
+        $confirmedTotal = round((float) $confirmed->sum(fn ($row) => (float) $row->amount - (float) $row->recovered_amount), 2);
+        $draftTotal = round((float) $drafts->sum(fn ($sheet) => $sheet->salary_shortfall), 2);
+
+        return ['confirmed' => $confirmed, 'drafts' => $drafts, 'confirmed_total' => $confirmedTotal,
+            'draft_total' => $draftTotal, 'total' => round($confirmedTotal + $draftTotal, 2)];
     }
 }
