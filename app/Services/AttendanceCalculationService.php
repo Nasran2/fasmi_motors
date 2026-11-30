@@ -194,7 +194,8 @@ class AttendanceCalculationService
                 if ($settings->late_deduction_type !== 'Half day per occurrences') {
                     $result['late_deduction_amount'] = $this->deduction((string) $settings->late_deduction_type, $settings->late_deduction_type === 'Fixed amount' ? $schedule['late_fee'] : (float) $settings->late_deduction_amount, $result['late_minutes'], $dailySalary);
                 } else {
-                    $result['late_deduction_amount'] = $schedule['late_fee'];
+                    $lateHalfDayCutoffMinute = $this->time($dateString, $schedule['late_half_day_cutoff'])->startOfMinute();
+                    $result['late_deduction_amount'] = $this->lateIntervalFee($inMinute, $lateCutoffMinute, $lateHalfDayCutoffMinute, $schedule['late_fee'], $settings);
                 }
                 if (in_array($result['status'], ['Present', 'Auto Closed'], true)) {
                     $result['status'] = 'Late';
@@ -248,6 +249,23 @@ class AttendanceCalculationService
     public function calculateLateMinutes(CarbonInterface $checkIn, CarbonInterface $opening, int $graceMinutes): int
     {
         return $checkIn->gt($opening->copy()->addMinutes($graceMinutes)) ? $opening->diffInMinutes($checkIn) : 0;
+    }
+
+    public function lateIntervalFee(CarbonInterface $checkIn, CarbonInterface $lateCutoff, CarbonInterface $halfDayCutoff, float $baseFee, SalarySetting $settings): float
+    {
+        $inMinute = $checkIn->copy()->startOfMinute();
+        if ($inMinute->lt($lateCutoff->copy()->startOfMinute())) {
+            return 0.0;
+        }
+        $halfDayCutoffMinute = $halfDayCutoff->copy()->startOfMinute();
+        if ($inMinute->lte($halfDayCutoffMinute)) {
+            return round($baseFee, 2);
+        }
+        $minutesPastHalfDayCutoff = max(1, (int) floor(($inMinute->getTimestamp() - $halfDayCutoffMinute->getTimestamp()) / 60));
+        $interval = max(1, (int) ($settings->late_interval_minutes ?: 15));
+        $extraIntervals = (int) ceil($minutesPastHalfDayCutoff / $interval);
+
+        return round($baseFee * (1 + $extraIntervals), 2);
     }
 
     public function calculateEarlyLeaveMinutes(CarbonInterface $checkOut, CarbonInterface $closing, int $graceMinutes): int

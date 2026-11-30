@@ -173,7 +173,13 @@
             </div>
             <div>
               <label class="label">Late threshold: minutes after staff start</label>
-              <input type="number" name="late_grace_minutes" value="{{ $salarySetting->late_grace_minutes }}" class="w-full">
+              <input type="number" name="late_grace_minutes" min="0" max="1439" value="{{ $salarySetting->late_grace_minutes }}" class="w-full">
+              <p class="mt-1 text-xs text-slate-500">Default 15 min (08:15 AM for 08:00 AM start; 09:15 AM for 09:00 AM start) starts the flat Rs. 50 charge.</p>
+            </div>
+            <div>
+              <label class="label">Late half-day threshold (minutes after staff start)</label>
+              <input type="number" name="late_half_day_grace_minutes" min="0" max="1439" required value="{{ old('late_half_day_grace_minutes', $salarySetting->late_half_day_grace_minutes ?? 60) }}" class="w-full">
+              <p class="mt-1 text-xs text-slate-500">Default 60 min (1 hour): with 08:00 AM start, 08:15–09:00 AM keeps the Rs. 50 charge only; arrivals strictly after 09:00 AM (09:01 AM+, or 10:01 AM+ for 09:00 AM start) escalate every 15 min and count toward half days.</p>
             </div>
             <div>
               <label class="label">Late Deduction Type</label>
@@ -188,9 +194,14 @@
               <input type="number" step="0.01" name="late_deduction_amount" value="{{ $salarySetting->late_deduction_amount }}" class="w-full">
             </div>
             <div>
-              <label class="label">Late arrivals per half-day deduction</label>
+              <label class="label">Late interval after half-day threshold (minutes)</label>
+              <input type="number" name="late_interval_minutes" min="1" max="1440" required value="{{ old('late_interval_minutes', $salarySetting->late_interval_minutes ?? 15) }}" class="w-full">
+              <p class="mt-1 text-xs text-slate-500">Default 15 min: with 08:00 AM start, 08:15–09:00 AM = Rs. 50, 09:01–09:15 AM = Rs. 100, 09:16–09:30 AM = Rs. 150.</p>
+            </div>
+            <div>
+              <label class="label">Late arrivals per half-day deduction (after threshold)</label>
               <input type="number" name="late_occurrences_per_half_day" min="1" max="1000" required value="{{ old('late_occurrences_per_half_day', $salarySetting->late_occurrences_per_half_day) }}" class="w-full">
-              <p class="mt-1 text-xs text-slate-500">Default at Rs. 50: 1 late arrival = Rs. 50; 2 = Rs. 100; 3 = half day with those fees removed; 4 = half day + Rs. 50; 6 = two separate half days with no late fees.</p>
+              <p class="mt-1 text-xs text-slate-500">Default 3: every 3 late arrivals strictly after 09:00 AM (or staff opening + threshold) convert into 1 half day with those 3 fees removed; 08:15–09:00 AM arrivals always stay at Rs. 50.</p>
             </div>
             <div class="pt-6">
               <label class="flex items-center gap-2 cursor-pointer select-none">

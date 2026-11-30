@@ -58,8 +58,10 @@ test('empty working-day attendance defaults to absent red row and paid leave sho
 
 test('attendanceImportSummary computes live uploaded totals including converted half days, auto punches, holidays, and OT', () => {
     const schedules = {
-        default: { start: '08:00:00', end: '17:00:00', late_cutoff: '08:15:00', early_cutoff: '16:00:00', morning_cutoff: '12:00:00', evening_cutoff: '13:00:00', break_minutes: 0 },
-        staff: {},
+        default: { start: '08:00:00', end: '17:00:00', late_cutoff: '08:15:00', late_half_day_cutoff: '09:00:00', early_cutoff: '16:00:00', morning_cutoff: '12:00:00', evening_cutoff: '13:00:00', break_minutes: 0 },
+        staff: {
+            '2': { start: '09:00:00', end: '18:00:00', late_cutoff: '09:15:00', late_half_day_cutoff: '10:00:00', early_cutoff: '17:00:00', morning_cutoff: '13:00:00', evening_cutoff: '14:00:00', break_minutes: 0 },
+        },
     };
     const rules = {
         enable_ot: true,
@@ -69,6 +71,8 @@ test('attendanceImportSummary computes live uploaded totals including converted 
         enable_half_day: false,
         enable_late_deduction: true,
         late_deduction_type: 'Half day per occurrences',
+        late_half_day_grace_minutes: 60,
+        late_interval_minutes: 15,
         late_occurrences_per_half_day: 3,
         enable_early_leave_deduction: true,
         early_leave_deduction_type: 'Half day per occurrences',
@@ -76,24 +80,29 @@ test('attendanceImportSummary computes live uploaded totals including converted 
     };
     const stats = attendanceImportSummary([
         { date: '2026-10-12', checkIn: '08:00', checkOut: '17:20', technicianId: '1' }, // on time + OT (30 min = 0.5h)
-        { date: '2026-10-13', checkIn: '08:20', checkOut: '17:00', technicianId: '1' }, // late 1
+        { date: '2026-10-13', checkIn: '08:20', checkOut: '17:00', technicianId: '1' }, // late <= 09:00 (no half-day conversion)
         { date: '2026-10-14', checkIn: '', checkOut: '', technicianId: '1' }, // holiday (special)
-        { date: '2026-10-15', checkIn: '08:20', checkOut: '17:00', technicianId: '1' }, // late 2
+        { date: '2026-10-15', checkIn: '08:20', checkOut: '17:00', technicianId: '1' }, // late <= 09:00 (no half-day conversion)
         { date: '2026-10-16', checkIn: '', checkOut: '', technicianId: '1' }, // weekly closed (Friday)
-        { date: '2026-10-17', checkIn: '08:25', checkOut: '15:45', technicianId: '1' }, // late 3 + early 1 -> 1 converted half day
+        { date: '2026-10-17', checkIn: '09:01', checkOut: '15:45', technicianId: '1' }, // late > 09:00 (#1) + early 1
         { date: '2026-10-18', checkIn: '', checkOut: '', technicianId: '1' }, // absent
         { date: '2026-10-19', checkIn: '', checkOut: '', explicitLeave: true, technicianId: '1' }, // paid leave
         { date: '2026-10-20', checkIn: '08:00', checkOut: '17:00', scheduleFilledIn: true, technicianId: '1' }, // auto check-in
         { date: '2026-10-21', checkIn: '08:00', checkOut: '17:00', autoCheckout: true, technicianId: '1' }, // auto checkout
+        { date: '2026-10-22', checkIn: '09:05', checkOut: '17:00', technicianId: '1' }, // late > 09:00 (#2)
+        { date: '2026-10-24', checkIn: '09:10', checkOut: '17:00', technicianId: '1' }, // late > 09:00 (#3 -> 1 converted half day)
+        { date: '2026-10-25', checkIn: '09:30', checkOut: '18:00', technicianId: '2' }, // custom 09:00 start: 09:30 <= 10:00
+        { date: '2026-10-26', checkIn: '10:00', checkOut: '18:00', technicianId: '2' }, // custom 09:00 start: 10:00 <= 10:00
+        { date: '2026-10-27', checkIn: '10:01', checkOut: '18:00', technicianId: '2' }, // custom 09:00 start: 10:01 > 10:00 (only 1 after threshold -> no conversion)
     ], calendar, schedules, rules);
 
-    assert.equal(stats.total, 10);
-    assert.equal(stats.present, 6);
+    assert.equal(stats.total, 15);
+    assert.equal(stats.present, 11);
     assert.equal(stats.absent, 1);
     assert.equal(stats.paidLeave, 1);
     assert.equal(stats.holidays, 1);
     assert.equal(stats.weeklyClosed, 1);
-    assert.equal(stats.late, 3);
+    assert.equal(stats.late, 8);
     assert.equal(stats.earlyLeave, 1);
     assert.equal(stats.convertedHalfDays, 1);
     assert.equal(stats.halfDays, 1);

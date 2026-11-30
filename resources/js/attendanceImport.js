@@ -113,7 +113,11 @@ export function attendanceImportSummary(rowInputs, calendar, schedules = null, r
                     const isEarly = earlyCut !== null && (earlyType === 'Half day per occurrences' ? outMin <= earlyCut : outMin < earlyCut);
                     if (isLate) {
                         summary.late++;
-                        if (cfg.enable_late_deduction !== false && lateType === 'Half day per occurrences') bumpTiming(staffKey, 'late');
+                        const lateHalfCut = toMinutes(schedule.late_half_day_cutoff)
+                            ?? (openMin !== null ? openMin + Math.max(0, Number(cfg.late_half_day_grace_minutes ?? 60)) : lateCut);
+                        if (cfg.enable_late_deduction !== false && lateType === 'Half day per occurrences' && inMin > lateHalfCut) {
+                            bumpTiming(staffKey, 'late');
+                        }
                     }
                     if (isEarly) {
                         summary.earlyLeave++;

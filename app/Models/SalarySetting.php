@@ -15,6 +15,8 @@ class SalarySetting extends Model
         'enable_late_deduction' => true,
         'late_deduction_type' => 'Half day per occurrences',
         'late_grace_minutes' => 15,
+        'late_half_day_grace_minutes' => 60,
+        'late_interval_minutes' => 15,
         'late_deduction_amount' => 50,
         'late_occurrences_per_half_day' => 3,
         'enable_early_leave_deduction' => true,

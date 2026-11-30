@@ -48,6 +48,8 @@
         'enable_half_day' => (bool) ($salarySettings->enable_half_day ?? false),
         'enable_late_deduction' => (bool) ($salarySettings->enable_late_deduction ?? true),
         'late_deduction_type' => (string) ($salarySettings->late_deduction_type ?? 'Half day per occurrences'),
+        'late_half_day_grace_minutes' => max(0, (int) ($salarySettings->late_half_day_grace_minutes ?? 60)),
+        'late_interval_minutes' => max(1, (int) ($salarySettings->late_interval_minutes ?? 15)),
         'late_occurrences_per_half_day' => max(1, (int) ($salarySettings->late_occurrences_per_half_day ?? 3)),
         'enable_early_leave_deduction' => (bool) ($salarySettings->enable_early_leave_deduction ?? true),
         'early_leave_deduction_type' => (string) ($salarySettings->early_leave_deduction_type ?? 'Half day per occurrences'),

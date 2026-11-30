@@ -69,7 +69,7 @@ test('imported late arrivals and early departures replace completed groups of oc
     }
     $batch = app(AttendanceImportService::class)->preview(UploadedFile::fake()->createWithContent('policy.csv', $csv), auth()->id());
     $this->post(route('technicians.attendance.import.confirm', $batch))->assertSessionHasNoErrors();
-    expect(TechnicianAttendance::count())->toBe(9)->and((float) TechnicianAttendance::sum('deduction_amount'))->toBe(450.0);
+    expect(TechnicianAttendance::count())->toBe(9)->and((float) TechnicianAttendance::sum('deduction_amount'))->toBe(750.0);
     $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
     expect($preview['late_deduction'])->toBe(0.0)->and($preview['early_leave_deduction'])->toBe(0.0)
         ->and($preview['half_day_deduction'])->toBe(1500.0)->and($preview['half_days'])->toBe(3)
@@ -166,18 +166,19 @@ test('only incomplete groups retain fees and each completed group becomes a sepa
     foreach (array_slice($dates, 0, $count) as $day) {
         $date = '2026-10-'.$day;
         $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, $date, null,
-            $kind === 'late' ? '08:15' : '08:00', $kind === 'early' ? '16:00' : '17:00');
+            $kind === 'late' ? '09:01' : '08:00', $kind === 'early' ? '16:00' : '17:00');
         TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => $date, 'created_by' => auth()->id()]);
     }
     $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
     $halfDays = intdiv($count, 3);
-    $fee = ($count % 3) * 50.0;
+    $perUnitFee = $kind === 'late' ? 100.0 : 50.0;
+    $fee = ($count % 3) * $perUnitFee;
     expect($preview[$kind === 'late' ? 'late_deduction' : 'early_leave_deduction'])->toBe($fee)
         ->and($preview['half_day_deduction'])->toBe($halfDays * 500.0)
         ->and($preview['half_days'])->toBe($halfDays)
         ->and($preview['attendance']['timing_fee_items'])->toHaveCount($count % 3);
     foreach ($preview['attendance']['timing_half_day_penalties'] as $penalty) {
-        expect($penalty['days'])->toBe(0.5)->and($penalty['waived_fees'])->toBe(150.0)->and($penalty['dates'])->toHaveCount(3);
+        expect($penalty['days'])->toBe(0.5)->and($penalty['waived_fees'])->toBe($perUnitFee * 3)->and($penalty['dates'])->toHaveCount(3);
     }
 })->with(['late', 'early'])->with([1, 2, 3, 4, 5, 6, 7, 8]);
 
@@ -208,18 +209,18 @@ test('staff overrides save independently from shifts and inherit company rules w
 test('late and early counters stay separate and use the staff fees for remainders', function () {
     $this->staff->update(['late_fee' => 75, 'early_leave_fee' => 25]);
     foreach (['05', '06'] as $day) {
-        $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, '2026-10-'.$day, null, '08:15', '16:00');
+        $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, '2026-10-'.$day, null, '09:01', '16:00');
         TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => '2026-10-'.$day, 'created_by' => auth()->id()]);
     }
     $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
-    expect($preview['late_deduction'])->toBe(150.0)->and($preview['early_leave_deduction'])->toBe(50.0)
+    expect($preview['late_deduction'])->toBe(300.0)->and($preview['early_leave_deduction'])->toBe(50.0)
         ->and($preview['half_day_deduction'])->toBe(0.0);
-    $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, '2026-10-07', null, '08:15', '17:00');
+    $metrics = app(AttendanceCalculationService::class)->calculateDailyAttendance($this->staff, '2026-10-07', null, '09:01', '17:00');
     TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => '2026-10-07', 'created_by' => auth()->id()]);
     $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
     expect($preview['late_deduction'])->toBe(0.0)->and($preview['early_leave_deduction'])->toBe(50.0)
         ->and($preview['half_day_deduction'])->toBe(500.0)
-        ->and($preview['attendance']['timing_half_day_penalties'][0]['waived_fees'])->toBe(225.0);
+        ->and($preview['attendance']['timing_half_day_penalties'][0]['waived_fees'])->toBe(450.0);
 });
 
 test('arrival within opening minute including seconds qualifies for 15-minute interval OT while 08:01 gets zero', function () {
@@ -389,4 +390,66 @@ test('early leave charges 50 per 15-min interval before cutoff, converts 3 days 
         ->assertSeeText('06 Oct 2026')
         ->assertSeeText('10 Oct 2026')
         ->assertSeeText('Early departure #3');
+});
+
+test('late coming charges 50 up to 1h threshold without half-day conversion, escalates per 15m after threshold, and converts 3 post-threshold arrivals per staff shift', function () {
+    $calculator = app(AttendanceCalculationService::class);
+
+    foreach ([
+        ['08:14', 0.0],
+        ['08:15', 50.0],
+        ['08:45', 50.0],
+        ['09:00', 50.0],
+        ['09:01', 100.0],
+        ['09:15', 100.0],
+        ['09:16', 150.0],
+        ['09:30', 150.0],
+        ['09:31', 200.0],
+    ] as [$in, $expected]) {
+        $metrics = $calculator->calculateDailyAttendance($this->staff, '2026-10-05', null, $in, '17:00');
+        expect((float) $metrics['late_deduction_amount'])->toBe($expected);
+    }
+
+    // Default 08:00 AM schedule: 3 arrivals in 08:15-09:00 stay Rs. 50 each (150 total, 0 half days);
+    // 3 arrivals after 09:00 (09:01, 09:20, 09:05) convert into 1 half day while keeping the 150 flat fees.
+    foreach ([
+        ['2026-10-05', '08:15'],
+        ['2026-10-06', '08:45'],
+        ['2026-10-07', '09:00'],
+        ['2026-10-08', '09:01'],
+        ['2026-10-10', '09:20'],
+        ['2026-10-11', '09:05'],
+    ] as [$date, $in]) {
+        $metrics = $calculator->calculateDailyAttendance($this->staff, $date, null, $in, '17:00');
+        TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => $date, 'created_by' => auth()->id()]);
+    }
+
+    $preview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
+    expect($preview['late_deduction'])->toBe(150.0)
+        ->and($preview['half_day_deduction'])->toBe(500.0)
+        ->and($preview['half_days'])->toBe(1)
+        ->and($preview['attendance']['late_half_day_count'])->toBe(1)
+        ->and($preview['attendance']['timing_half_day_penalties'][0]['waived_fees'])->toBe(350.0);
+
+    // Custom 09:00 AM opening staff shifts threshold to 10:01 AM (10:00 stays flat Rs. 50; 3x at 10:01+ converts to 1 half day).
+    TechnicianAttendance::query()->delete();
+    $this->staff->update(['work_schedule_mode' => 'custom', 'work_start_time' => '09:00', 'work_end_time' => '18:00']);
+    foreach ([
+        ['2026-10-05', '09:15', 50.0],
+        ['2026-10-06', '09:45', 50.0],
+        ['2026-10-07', '10:00', 50.0],
+        ['2026-10-08', '10:01', 100.0],
+        ['2026-10-10', '10:16', 150.0],
+        ['2026-10-11', '10:05', 100.0],
+    ] as [$date, $in, $expectedDailyFee]) {
+        $metrics = $calculator->calculateDailyAttendance($this->staff, $date, null, $in, '18:00');
+        expect((float) $metrics['late_deduction_amount'])->toBe($expectedDailyFee);
+        TechnicianAttendance::create($metrics + ['technician_id' => $this->staff->id, 'date' => $date, 'created_by' => auth()->id()]);
+    }
+
+    $customPreview = app(SalaryCalculationService::class)->generateSalaryPreview($this->staff->id, '2026-10');
+    expect($customPreview['late_deduction'])->toBe(150.0)
+        ->and($customPreview['half_day_deduction'])->toBe(500.0)
+        ->and($customPreview['attendance']['late_half_day_count'])->toBe(1)
+        ->and($customPreview['attendance']['timing_half_day_penalties'][0]['waived_fees'])->toBe(350.0);
 });

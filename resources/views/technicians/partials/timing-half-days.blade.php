@@ -59,6 +59,8 @@
                             @endif
                             @if(!empty($item['converted_to_half_day']))
                                 <span class="ml-1 inline-block rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">{{ $item['penalty_label'] ?? 'Converted to half day' }}</span>
+                            @elseif(isset($item['counts_toward_half_day']) && ! $item['counts_toward_half_day'])
+                                <span class="ml-1 inline-block rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">Flat fee only (within 1h threshold)</span>
                             @else
                                 <span class="ml-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Fee charged</span>
                             @endif
@@ -110,6 +112,8 @@
                             @endif
                             @if(!empty($item['converted_to_half_day']))
                                 <span class="ml-1 inline-block rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">{{ $item['penalty_label'] ?? 'Converted to half day' }}</span>
+                            @elseif(isset($item['counts_toward_half_day']) && ! $item['counts_toward_half_day'])
+                                <span class="ml-1 inline-block rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">Flat fee only (within 1h threshold)</span>
                             @else
                                 <span class="ml-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Fee charged</span>
                             @endif

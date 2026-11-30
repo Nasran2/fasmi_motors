@@ -169,7 +169,7 @@ class SalaryCalculationService
             'early_leave_deduction' => $settings->early_leave_deduction_type === 'Half day per occurrences' ? $timing['early_fee'] : round((float) $records->whereNotIn('status', AttendanceCalculationService::HALF_DAY_STATUSES)->sum('early_leave_deduction_amount'), 2),
             'half_day_deduction' => round($halfDayRows->count() * $halfDayRate + array_sum(array_column($timing['penalties'], 'amount')), 2),
             'attendance_override_adjustment' => round((float) $overrideAdjustment, 2),
-            'payment_rules' => $settings->only(['enable_late_deduction', 'late_deduction_type', 'late_grace_minutes', 'late_deduction_amount', 'late_occurrences_per_half_day',
+            'payment_rules' => $settings->only(['enable_late_deduction', 'late_deduction_type', 'late_grace_minutes', 'late_half_day_grace_minutes', 'late_interval_minutes', 'late_deduction_amount', 'late_occurrences_per_half_day',
                 'enable_early_leave_deduction', 'early_leave_deduction_type', 'early_leave_grace_minutes', 'early_leave_interval_minutes', 'early_leave_deduction_amount', 'early_occurrences_per_half_day',
                 'enable_ot', 'ot_calculation_type', 'ot_slab_minutes', 'ot_amount_per_slab', 'ot_round_method', 'ot_grace_minutes_after_closing', 'leave_work_salary_divisor']),
         ];

@@ -24,6 +24,10 @@ final class StaffWorkSchedule
         $morning = Carbon::parse($day.($settings->morning_half_day_cutoff ?: '12:00'));
         $evening = Carbon::parse($day.($settings->evening_half_day_cutoff ?: '13:00'));
         $late = filled($staff?->late_cutoff_time) ? Carbon::parse($day.$staff->late_cutoff_time) : $open->copy()->addMinutes((int) $settings->late_grace_minutes);
+        $lateHalfDay = $open->copy()->addMinutes(max(0, (int) ($settings->late_half_day_grace_minutes ?? 60)));
+        if ($late->gt($lateHalfDay)) {
+            $lateHalfDay = $late->copy();
+        }
         $early = filled($staff?->early_leave_cutoff_time) ? Carbon::parse($day.$staff->early_leave_cutoff_time) : $close->copy()->subMinutes((int) $settings->early_leave_grace_minutes);
         if ($custom) {
             $morning = $open->copy()->addSeconds($morning->getTimestamp() - $systemOpen->getTimestamp());
@@ -37,7 +41,7 @@ final class StaffWorkSchedule
         return ['mode' => $custom ? 'custom' : 'system_default', 'start' => $start, 'end' => $end,
             'working_hours' => round($hours, 4), 'break_minutes' => (int) $settings->lunch_break_minutes,
             'morning_cutoff' => $morning->format('H:i:s'), 'evening_cutoff' => $evening->format('H:i:s'),
-            'late_cutoff' => $late->format('H:i:s'), 'early_cutoff' => $early->format('H:i:s'),
+            'late_cutoff' => $late->format('H:i:s'), 'late_half_day_cutoff' => $lateHalfDay->format('H:i:s'), 'early_cutoff' => $early->format('H:i:s'),
             'late_fee' => (float) ($staff->late_fee ?? $settings->late_deduction_amount),
             'early_fee' => (float) ($staff->early_leave_fee ?? $settings->early_leave_deduction_amount)];
     }

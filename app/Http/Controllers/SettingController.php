@@ -98,6 +98,8 @@ class SettingController extends Controller
 
                 'enable_late_deduction' => 'nullable|boolean',
                 'late_grace_minutes' => 'required|integer|min:0|max:1439',
+                'late_half_day_grace_minutes' => 'sometimes|required|integer|min:0|max:1439',
+                'late_interval_minutes' => 'sometimes|required|integer|min:1|max:1440',
                 'late_deduction_type' => 'required|in:Half day per occurrences,Fixed amount,Per minute amount',
                 'late_occurrences_per_half_day' => 'sometimes|required|integer|min:1|max:1000',
                 'late_deduction_amount' => 'required|numeric|min:0',
