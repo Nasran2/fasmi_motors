@@ -473,7 +473,7 @@ class JobCardController extends Controller
                     'deduction_type' => $repair['repair_deduction_type'],
                     'installment_amount' => $repair['repair_installment_amount'] ?? null,
                     'start_month' => $repair['repair_start_month'],
-                ]);
+                ], $invoice);
                 $invoice->update(['payment_method' => $rows ? 'Mixed' : 'Salary Deduction']);
             }
 

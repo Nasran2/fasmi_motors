@@ -1,5 +1,17 @@
 # Salary details, overtime and adjustments
 
+## Every unpaid staff repair bill is listed separately (30 November 2026)
+
+Salary Payments now lists every unpaid staff repair invoice with its **bill number, job/bike and actual due**, including old bills, bills created this month, normal-payment bills without a salary plan, and bills scheduled for later recovery. Bills with no due and cancelled bills/jobs are excluded. Multiple invoices on the same job remain separate, while overlapping legacy plans cannot list one invoice twice. Older registered/quick staff bike links are recognized even when the job lacks the newer staff flag.
+
+Existing plans supply their scheduled deduction only when that salary month is due. Unscheduled/later bills start at zero; choose a separate amount for each bill, or leave zero to skip it. Listing, previewing and saving drafts do not create recovery plans or settle invoices. A positive choice for an unscheduled bill creates its plan only at finalization, inside the staff/invoice locks. Recovery is capped by salary capacity and the actual bill due. A deliberately selected amount can extend an older partial recovery plan up to the unpaid bill balance. Each payment, correction and reopen remains tied to its own invoice and recovery plan.
+
+The invoice-creation path now creates salary recovery against the exact new invoice, rather than selecting the first bill on the job. A completed partial recovery plan no longer hides an invoice which still has a due balance.
+
+Saved drafts also show newly discovered bills in **Additional unpaid bills · not included in this draft** on details and the slip. Use **Recalculate Paysheet** to include those bills in the saved calculation; newly found bills are not silently deducted. Finalized historical deductions remain preserved.
+
+Verification: all 11 bill-specific cases passed (109 assertions); a focused run of bill/old-balance/negative-salary cases passed all 25 cases (291 assertions), and six preview JavaScript checks passed. PHP syntax, formatting, Blade compilation and the frontend build passed. The new bill-list service passed targeted static analysis. A broader 63-case repair/period run passed 58, with five failures in existing opening-balance funding fixtures. No live data or payments were changed, and no migration is required.
+
 
 ## Negative salary drafts and immediate carry-forward (30 November 2026)
 

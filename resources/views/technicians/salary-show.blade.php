@@ -9,6 +9,7 @@
             <div class="flex flex-wrap gap-2"><a class="btn-secondary" href="{{ route('technicians.salaries') }}">Back to salaries</a><a class="btn-primary" target="_blank" href="{{ route('technicians.salaries.slip', $sheet) }}">View / Print Payslip</a></div>
         </div>
         <x-flash />
+        @include('technicians.partials.unlisted-repair-bills')
         @if($sheet->status === 'Draft')
         @php $currentPeriod = app(\App\Services\SalaryCycleService::class)->getSalaryPeriod(data_get($sheet->calculation_snapshot, 'salary_cycle.salary_month', $sheet->period_end), $sheet->technician); @endphp
         @if($sheet->period_start->toDateString() !== $currentPeriod['salary_period_start'] || $sheet->period_end->toDateString() !== $currentPeriod['salary_period_end'])

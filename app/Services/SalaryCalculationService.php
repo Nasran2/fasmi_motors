@@ -200,9 +200,6 @@ class SalaryCalculationService
         $manual = TechnicianDeduction::where('technician_id', $technicianId)->where('status', 'pending')
             ->where(fn ($query) => $query->whereNull('source_type')->orWhereNotIn('source_type', SalaryBalanceService::SOURCES))
             ->whereDate('deduction_date', '<=', $end)->orderBy('deduction_date')->get();
-        $bike = TechnicianBikeDeduction::with(['invoice', 'jobCard', 'bike'])->where('technician_id', $technicianId)->where('status', 'Active')
-            ->whereDate('next_deduction_month', '<=', $start)->orderBy('next_deduction_month')->orderBy('id')->get();
-
         $items = [];
         foreach ($manual as $row) {
             $items[] = [
@@ -212,37 +209,7 @@ class SalaryCalculationService
                 'amount' => (float) $row->amount, 'status' => $row->status,
             ];
         }
-        $invoiceBalances = [];
-        foreach ($bike as $row) {
-            $remaining = max(0, (float) $row->total_amount - (float) $row->deducted_amount);
-            $repairTotal = (float) $row->total_amount;
-            $invoiceBalance = $remaining;
-            $invoiceNumber = null;
-            if ($row->invoice_id) {
-                if (! $row->invoice || $row->invoice->status === 'Cancelled') {
-                    continue;
-                }
-                $invoiceBalances[$row->invoice_id] ??= max(0, (float) $row->invoice->due_amount);
-                $repairTotal = (float) $row->invoice->total;
-                $invoiceBalance = (float) $row->invoice->due_amount;
-                $invoiceNumber = $row->invoice->number;
-                $remaining = min($remaining, $invoiceBalances[$row->invoice_id]);
-                $invoiceBalances[$row->invoice_id] -= $remaining;
-            }
-            $amount = $row->deduction_type === 'Full deduction' ? $remaining : min($remaining, (float) $row->installment_amount);
-            if ($remaining > 0) {
-                $items[] = [
-                    'id' => $row->id, 'kind' => 'bike_installment', 'source' => 'own_bike_repair',
-                    'reference_no' => $row->number, 'name' => 'Own bike repair instalment',
-                    'date' => Carbon::parse($row->next_deduction_month)->toDateString(), 'reason' => $row->note,
-                    'amount' => $amount, 'status' => 'pending',
-                    'job_number' => $row->jobCard?->number, 'bike_number' => $row->bike?->number ?? $row->jobCard?->bike?->number,
-                    'invoice_number' => $invoiceNumber, 'repair_total' => $repairTotal,
-                    'remaining_balance' => round($remaining, 2), 'invoice_balance' => $invoiceBalance,
-                    'next_deduction_month' => Carbon::parse($row->next_deduction_month)->toDateString(),
-                ];
-            }
-        }
+        $items = array_merge($items, app(StaffRepairDueService::class)->items($technicianId, $start));
 
         return ['total_amount' => round((float) collect($items)->sum('amount'), 2), 'count' => count($items), 'items' => $items];
     }
@@ -548,20 +515,24 @@ class SalaryCalculationService
             }
             TechnicianDeduction::whereIn('id', $manualIds)->where('status', 'pending')
                 ->update(['status' => 'deducted', 'salary_payment_id' => $sheet->id, 'updated_by' => $userId]);
-            foreach ($deductionItems->where('kind', 'bike_installment') as $item) {
-                $plan = TechnicianBikeDeduction::lockForUpdate()->find($item['id']);
-                if (! $plan || $plan->status !== 'Active' || (int) $plan->technician_id !== (int) $sheet->technician_id) {
-                    throw ValidationException::withMessages(['month' => 'The repair recovery plan changed. Regenerate this draft.']);
+            foreach ($deductionItems->where('kind', 'bike_installment') as $index => $item) {
+                $amount = round((float) $item['amount'], 2);
+                if ($amount <= 0) {
+                    continue;
                 }
+                $plan = app(StaffRepairDueService::class)->planForRecovery($sheet, $item, $userId);
                 if (isset($item['next_deduction_month']) && Carbon::parse($plan->next_deduction_month)->toDateString() !== $item['next_deduction_month']) {
                     throw ValidationException::withMessages(['month' => 'This repair installment was already recovered. Regenerate this draft.']);
                 }
-                $amount = round((float) $item['amount'], 2);
                 if ($amount > (float) $plan->total_amount - (float) $plan->deducted_amount) {
                     throw ValidationException::withMessages(['month' => 'The repair balance changed. Regenerate this draft.']);
                 }
-                if ($amount <= 0) {
-                    continue;
+                if ((string) $plan->id !== (string) $item['id']) {
+                    $snapshot['pending_deductions']['items'][$index]['id'] = $plan->id;
+                    $snapshot['pending_deductions']['items'][$index]['reference_no'] = $plan->number;
+                    $snapshot['pending_deductions']['items'][$index]['next_deduction_month'] = $plan->next_deduction_month->toDateString();
+                    unset($snapshot['inputs']['bike_installments'][$item['id']]);
+                    $snapshot['inputs']['bike_installments'][$plan->id] = $item['requested_amount'] ?? $amount;
                 }
                 if ($plan->invoice_id) {
                     $invoice = Invoice::lockForUpdate()->findOrFail($plan->invoice_id);
@@ -580,7 +551,7 @@ class SalaryCalculationService
                     'next_deduction_month' => $deducted >= (float) $plan->total_amount ? null : Carbon::parse(data_get($snapshot, 'salary_cycle.salary_month', $sheet->period_start))->startOfMonth()->addMonth(),
                 ]);
             }
-            $sheet->update(['status' => 'Finalized', 'finalized_at' => now(), 'finalized_by' => $userId]);
+            $sheet->update(['status' => 'Finalized', 'finalized_at' => now(), 'finalized_by' => $userId, 'calculation_snapshot' => $snapshot]);
             app(SalaryBalanceService::class)->syncShortfall($sheet, $userId);
 
             return $sheet->fresh();

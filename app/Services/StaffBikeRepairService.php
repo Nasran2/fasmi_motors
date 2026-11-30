@@ -50,15 +50,16 @@ class StaffBikeRepairService
         });
     }
 
-    public function createPlan(JobCard $job, array $data): TechnicianBikeDeduction
+    public function createPlan(JobCard $job, array $data, ?Invoice $invoice = null): TechnicianBikeDeduction
     {
-        return DB::transaction(function () use ($job, $data) {
+        return DB::transaction(function () use ($job, $data, $invoice) {
             if ($job->repair_staff) {
                 Technician::whereKey($job->repair_staff->id)->lockForUpdate()->firstOrFail();
             }
             $job = JobCard::lockForUpdate()->findOrFail($job->id);
             $staff = $job->repair_staff;
-            $invoice = Invoice::where('job_card_id', $job->id)->lockForUpdate()->first();
+            $invoice = Invoice::where('job_card_id', $job->id)->when($invoice, fn ($query) => $query->whereKey($invoice->id))
+                ->latest('id')->lockForUpdate()->first();
             if (! $staff || ! $invoice || $invoice->status === 'Cancelled' || $job->status === 'Cancelled') {
                 throw ValidationException::withMessages(['job_card_id' => 'Select a billed staff bike repair with an outstanding balance.']);
             }

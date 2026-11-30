@@ -27,6 +27,19 @@ class SalarySheetDetailService
             && $saved != $this->captureAttendance($sheet->technician_id, $sheet->period_start->toDateString(), $sheet->period_end->toDateString());
     }
 
+    public function unlistedRepairBills(TechnicianSalarySheet $sheet): array
+    {
+        if ($sheet->status !== 'Draft') {
+            return [];
+        }
+        $saved = collect(data_get($sheet->calculation_snapshot, 'pending_deductions.items', []))->where('kind', 'bike_installment');
+        $month = data_get($sheet->calculation_snapshot, 'salary_cycle.salary_month', $sheet->period_end);
+
+        return array_values(array_filter(app(StaffRepairDueService::class)->items($sheet->technician_id, $month),
+            fn ($item) => ! $saved->contains(fn ($row) => (string) $row['id'] === (string) $item['id']
+                || (! empty($item['invoice_number']) && ($row['invoice_number'] ?? null) === $item['invoice_number']))));
+    }
+
     public function captureAttendance(int $technicianId, string $start, string $end): array
     {
         return TechnicianAttendance::where('technician_id', $technicianId)->whereBetween('date', [$start, $end])->orderBy('date')->get()

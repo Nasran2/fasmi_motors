@@ -107,7 +107,7 @@
       </section>
       <section id="bike-deduction-preview" class="hidden space-y-3 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4">
         <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-black text-amber-950">Staff bike salary deductions</h3><span class="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-amber-900">Planned — not yet deducted</span></div>
-        <p class="text-sm text-amber-900">These amounts reduce this paysheet's net salary when finalized. Enter 0 to skip a repair this month.</p>
+        <p class="text-sm text-amber-900">All unpaid staff repair bills are listed separately, including older bills and bills created this month. Fully settled bills are hidden. Choose the deduction for each bill; enter 0 to skip it this month.</p>
         <p id="repair-deduction-warning" role="status" class="mb-3 text-sm font-semibold text-red-700"></p>
         <div id="bike-installment-inputs" class="grid gap-3 sm:grid-cols-2"></div>
         <div class="grid gap-3 sm:grid-cols-2" aria-live="polite" aria-atomic="true">
@@ -502,10 +502,10 @@
                 card.dataset.repairPreview = '';
                 const title = document.createElement('p');
                 title.className = 'text-sm font-extrabold text-slate-900';
-                title.textContent = `${item.job_number || item.reference_no} · ${item.bike_number || 'Staff bike'}`;
+                title.textContent = `${item.invoice_number || item.reference_no} · ${item.job_number || 'Repair bill'} · ${item.bike_number || 'Staff bike'}`;
                 const before = document.createElement('p');
                 before.className = 'text-sm font-bold text-slate-600';
-                before.textContent = 'Repair balance before deduction';
+                before.textContent = 'Bill due before deduction';
                 const beforeAmount = document.createElement('strong');
                 beforeAmount.className = 'mt-1 block text-xl font-black tabular-nums text-slate-900';
                 beforeAmount.dataset.repairBefore = '';
@@ -691,7 +691,7 @@
                 row.dataset.paymentRepair = '';
                 const title = document.createElement('p');
                 title.className = 'font-bold text-sm';
-                title.textContent = `${item.job_number || item.reference_no} · ${item.bike_number || 'Staff bike'}`;
+                title.textContent = `${item.invoice_number || item.reference_no} · ${item.job_number || 'Repair bill'} · ${item.bike_number || 'Staff bike'}`;
                 const detail = document.createElement('p');
                 detail.className = 'text-xs text-slate-500';
                 detail.textContent = `${item.invoice_number || item.reference_no} · Repair balance Rs. ${Number(item.remaining_balance).toFixed(2)}`;

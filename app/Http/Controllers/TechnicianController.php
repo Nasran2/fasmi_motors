@@ -953,15 +953,16 @@ class TechnicianController extends Controller
             ? collect($calculator->getTechnicianPendingDeductions($sheet->technician_id, data_get($sheet->calculation_snapshot, 'salary_cycle.salary_month', $sheet->period_end), $sheet->period_end)['items'])->where('kind', 'bike_installment')
             : $snapshotItems;
         $rows = $items->map(function ($item) use ($snapshotItems, $editable, $sheet) {
-            $plan = TechnicianBikeDeduction::with(['invoice', 'jobCard', 'bike'])->find($item['id']);
+            $plan = is_numeric($item['id']) ? TechnicianBikeDeduction::with(['invoice', 'jobCard', 'bike'])->find($item['id']) : null;
+            $invoice = $plan?->invoice ?? (! empty($item['invoice_id']) ? \App\Models\Invoice::find($item['invoice_id']) : null);
             $remaining = $editable ? $item['remaining_balance'] : min(
-                max(0, (float) ($plan?->total_amount ?? 0) - (float) ($plan?->deducted_amount ?? 0)),
-                (float) ($plan?->invoice?->due_amount ?? 0),
+                $invoice ? max(0, (float) $invoice->due_amount) : max(0, (float) ($plan?->total_amount ?? 0) - (float) ($plan?->deducted_amount ?? 0)),
+                (float) ($item['remaining_balance'] ?? 0),
             );
             $item['remaining_balance'] = $remaining;
-            $item['job_number'] = $plan?->jobCard?->number;
-            $item['bike_number'] = $plan?->bike?->number;
-            $item['invoice_number'] = $plan?->invoice?->number;
+            $item['job_number'] = $item['job_number'] ?? $plan?->jobCard?->number;
+            $item['bike_number'] = $item['bike_number'] ?? $plan?->bike?->number;
+            $item['invoice_number'] = $item['invoice_number'] ?? $invoice?->number;
             $item['salary_number'] = $sheet->number;
             $payment = $sheet->repairPayments->firstWhere('technician_bike_deduction_id', $item['id']);
             $item['correction_url'] = ! $editable && $payment ? route('technicians.salaries.repairs.edit', $payment) : null;
@@ -1079,6 +1080,7 @@ class TechnicianController extends Controller
         return view('technicians.salary-show', [
             'sheet' => $sheet->load(['technician', 'additions', 'paymentDeductions']),
             'attendanceRows' => collect($details->attendanceRows($sheet))->keyBy('date'),
+            'unlistedRepairBills' => $details->unlistedRepairBills($sheet),
             'attendanceChanged' => $details->draftAttendanceChanged($sheet)
         ]);
     }
@@ -1108,6 +1110,7 @@ class TechnicianController extends Controller
     {
         return view('technicians.salary-slip', [
             'sheet' => $sheet->load(['technician', 'preparedBy', 'additions', 'paymentDeductions', 'sourceDeductions', 'advancesUsed', 'repairPayments']),
+            'unlistedRepairBills' => $details->unlistedRepairBills($sheet),
             'attendanceChanged' => $details->draftAttendanceChanged($sheet)
         ]);
     }

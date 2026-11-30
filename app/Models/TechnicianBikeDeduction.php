@@ -4,7 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon|null $start_month
+ * @property Carbon|null $next_deduction_month
+ */
 class TechnicianBikeDeduction extends Model
 {
     protected $guarded = [];

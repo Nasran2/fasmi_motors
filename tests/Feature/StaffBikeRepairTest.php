@@ -151,7 +151,7 @@ test('direct repair payments cap salary recovery to the actual outstanding bill'
     $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->owner->id, 'month' => '2026-11']))->assertOk()->assertJsonPath('own_bike_deduction', 0);
 });
 
-test('salary recovery validates staff ownership duplicates future plans and monthly limits', function () {
+test('salary recovery validates ownership and amounts while listing future plans without automatic recovery', function () {
     $job = staffRepairTestJob($this->owner);
     $plan = staffRepairTestBill($job);
     $data = ['deduction_type' => 'Full deduction', 'start_month' => '2026-10'];
@@ -159,7 +159,10 @@ test('salary recovery validates staff ownership duplicates future plans and mont
     $this->post(route('technicians.bike-deductions.store'), $data + ['technician_id' => $this->worker->id, 'job_card_id' => $job->id, 'total_amount' => 100])->assertSessionHasErrors('job_card_id');
     $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->worker->id, 'month' => '2026-10', 'bike_installments' => [$plan->id => 100]]))->assertUnprocessable();
     $plan->update(['next_deduction_month' => '2026-11-01']);
-    $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->owner->id, 'month' => '2026-10', 'bike_installments' => [$plan->id => 100]]))->assertUnprocessable();
+    $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->owner->id, 'month' => '2026-10']))->assertOk()
+        ->assertJsonPath('own_bike_deduction', 0)->assertJsonPath('pending_deductions.items.0.remaining_balance', 3000);
+    $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->owner->id, 'month' => '2026-10', 'bike_installments' => [$plan->id => 100]]))->assertOk()
+        ->assertJsonPath('own_bike_deduction', 100);
     $normal = staffRepairTestJob($this->owner);
     $normal->update(['is_staff_bike' => false, 'staff_bike_owner_id' => null]);
     $normal->bike->update(['is_technician_bike' => false, 'technician_id' => null]);

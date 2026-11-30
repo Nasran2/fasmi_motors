@@ -289,6 +289,7 @@
     @include('technicians.partials.salary-adjustment-lines')
 
     @include('technicians.partials.salary-debt-summary')
+    @include('technicians.partials.unlisted-repair-bills')
     @if($sheet->advancesUsed->isNotEmpty() || $sheet->sourceDeductions->isNotEmpty())
     <section class="salary-reference-grid mt-6 grid gap-6 md:grid-cols-2 text-sm bg-slate-50 p-4 rounded-2xl">
         <div>
