@@ -295,6 +295,7 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
     // 4. Forgot check-in on default schedule => auto-selects default opening time (08:00:00)
     $defaultCheckIn = $calculator->calculateDailyAttendance($this->staff, '2026-11-18', 'Present', null, '17:00');
     expect($defaultCheckIn['in_time'])->toBe('08:00:00')
+        ->and($defaultCheckIn['is_auto_checkin'])->toBeTrue()
         ->and($defaultCheckIn['status'])->toBe('Present')
         ->and($defaultCheckIn['working_hours'])->toBe(9.0);
 
@@ -302,10 +303,12 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
     $this->staff->update(['work_schedule_mode' => 'custom', 'work_start_time' => '09:00', 'work_end_time' => '18:00']);
     $customCheckIn = $calculator->calculateDailyAttendance($this->staff, '2026-11-19', null, null, '18:00');
     expect($customCheckIn['in_time'])->toBe('09:00:00')
+        ->and($customCheckIn['is_auto_checkin'])->toBeTrue()
         ->and($customCheckIn['status'])->toBe('Present')
         ->and($customCheckIn['working_hours'])->toBe(9.0);
 
     // 6. Attendance import preview auto-fills missing check-in from staff schedule and defaults empty working rows to Absent unless Paid Leave in file
+    HolidayDate::create(['holiday_date' => '2026-11-24', 'holiday_name' => 'Poya Holiday', 'holiday_type' => 'Poya', 'is_active' => true, 'is_leave_enabled' => true]);
     $csv = implode("\n", [
         'Person ID,Name,Date,Attendance Status,Check-In,Check-out',
         'POLICY-1,Policy Staff,2026-11-16,Normal,,18:00',
@@ -321,6 +324,24 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
         ->and($batch->preview_data[2]['shop_day']['kind'])->toBe('weekly')
         ->and($batch->preview_data[3]['mark_leave'])->toBeTrue()
         ->and($batch->preview_data[3]['row_colour'])->toBe('bg-amber-50');
+
+    $this->post(route('technicians.attendance.import.confirm', $batch))->assertRedirect()->assertSessionHasNoErrors();
+    $this->get(route('technicians.attendance.index', ['month' => '2026-11', 'technician' => $this->staff->id]))
+        ->assertOk()
+        ->assertSeeText('Auto (scheduled open)');
+
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
+    $sheet = TechnicianSalarySheet::latest('id')->firstOrFail();
+    expect((int) $sheet->auto_checkin_days)->toBe(1);
+
+    $this->get(route('technicians.salaries.show', $sheet))
+        ->assertOk()
+        ->assertSeeText('Auto check-in');
+
+    $this->get(route('technicians.salaries.slip', $sheet))
+        ->assertOk()
+        ->assertSeeText('Holidays')
+        ->assertSeeText('Auto check-in');
 });
 
 test('early leave charges 50 per 15-min interval before cutoff, converts 3 days to half day, and shows office-only details on slip', function () {

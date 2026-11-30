@@ -33,7 +33,7 @@ class SalarySheetDetailService
             ->map(fn ($row) => ['date' => $row->date->toDateString(), 'in_time' => $row->in_time, 'out_time' => $row->out_time,
                 'actual_ot_minutes' => $row->actual_ot_minutes, 'status' => $row->status, 'working_hours' => (float) $row->working_hours, 'ot_minutes' => (int) $row->ot_minutes,
                 'ot_amount' => (float) $row->ot_amount, 'deduction_amount' => (float) $row->deduction_amount,
-                'is_auto_checkout' => (bool) $row->is_auto_checkout, 'is_manual_edit' => (bool) $row->is_manual_edit, 'note' => $row->note])->all();
+                'is_auto_checkin' => (bool) $row->is_auto_checkin, 'is_auto_checkout' => (bool) $row->is_auto_checkout, 'is_manual_edit' => (bool) $row->is_manual_edit, 'note' => $row->note])->all();
     }
 
     public function addAdjustment(TechnicianSalarySheet $sheet, array $data): void
@@ -98,7 +98,7 @@ class SalarySheetDetailService
             $calculator = app(AttendanceCalculationService::class);
             foreach (TechnicianAttendance::where('technician_id', $staff->id)->whereBetween('date', [$period['salary_period_start'], $period['salary_period_end']])->lockForUpdate()->get() as $row) {
                 $old = $row->getAttributes();
-                $overrides = ['break_minutes' => $row->break_minutes, 'auto_filled_checkout' => $row->is_auto_checkout];
+                $overrides = ['break_minutes' => $row->break_minutes, 'auto_filled_checkin' => $row->is_auto_checkin, 'auto_filled_checkout' => $row->is_auto_checkout];
                 if ($row->is_manual_edit) {
                     $overrides += ['ot_amount' => $row->ot_amount, 'deduction_amount' => $row->deduction_amount];
                 }

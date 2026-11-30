@@ -18,6 +18,7 @@ class TechnicianAttendance extends Model
             'is_ot_eligible' => 'boolean',
             'is_manual_entry' => 'boolean',
             'is_manual_edit' => 'boolean',
+            'is_auto_checkin' => 'boolean',
             'is_auto_checkout' => 'boolean',
             'is_leave_day' => 'boolean',
             'worked_on_leave_day' => 'boolean',

@@ -292,7 +292,7 @@ class AttendanceImportService
                             $status,
                             $row['check_in'],
                             $row['check_out'],
-                            ['break_minutes' => $row['break_minutes'], 'auto_filled_checkout' => $row['auto_filled_checkout'] ?? false]
+                            ['break_minutes' => $row['break_minutes'], 'auto_filled_checkin' => $row['schedule_filled_in'] ?? false, 'auto_filled_checkout' => $row['auto_filled_checkout'] ?? false]
                         );
                         TechnicianAttendance::updateOrCreate(
                             ['technician_id' => $technician->id, 'date' => $row['date']],

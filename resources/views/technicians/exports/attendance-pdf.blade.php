@@ -39,7 +39,10 @@
       <td style="white-space: nowrap;">{{ $row->date?->format('d M Y') }}</td>
       <td>{{ $row->date?->format('D') }}</td>
       <td class="strong" style="white-space: nowrap;">{{ $row->technician?->name ?? '—' }}</td>
-      <td style="white-space: nowrap;">{{ $row->in_time ? \Carbon\Carbon::parse($row->in_time)->format('h:i A') : '—' }}</td>
+      <td style="white-space: nowrap;">
+        {{ $row->in_time ? \Carbon\Carbon::parse($row->in_time)->format('h:i A') : '—' }}
+        @if($row->is_auto_checkin) <small style="font-size: 5.5pt; color: #64748b;">(Auto)</small> @endif
+      </td>
       <td style="white-space: nowrap;">
         {{ $row->out_time ? \Carbon\Carbon::parse($row->out_time)->format('h:i A') : '—' }}
         @if($row->is_auto_checkout) <small style="font-size: 5.5pt; color: #64748b;">(Auto)</small> @endif

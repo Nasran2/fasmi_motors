@@ -126,6 +126,7 @@
     {{-- Mark/Edit Attendance Form --}}
     <form id="attendance-form" method="POST" action="{{ route('technicians.attendance.store') }}" class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-sm">
       @csrf<x-submission-token/>
+      <input type="hidden" name="auto_filled_checkin" id="attendanceAutoCheckin" value="0">
       <input type="hidden" name="auto_filled_checkout" id="attendanceAutoCheckout" value="0">
       <h2 id="formHeader" class="text-sm font-extrabold uppercase tracking-wider text-slate-500">Mark or Edit Attendance</h2>
       
@@ -158,7 +159,7 @@
 
         <div>
           <label class="label">In Time</label>
-          <input type="time" name="in_time" id="inTimeInput" oninput="calculateAttendanceFrontend()" class="w-full">
+          <input type="time" name="in_time" id="inTimeInput" oninput="document.getElementById('attendanceAutoCheckin').value = '0'; calculateAttendanceFrontend()" class="w-full">
         </div>
 
         <div>
@@ -362,13 +363,18 @@
                 default => 'bg-slate-50 text-slate-700 border border-slate-200'
               };
               $shopDay = app(\App\Services\HolidayService::class)->dayInfo($row->date->toDateString(), $shopCalendar);
-              $editData = [$row->technician_id, $row->date->toDateString(), $row->status, $row->in_time ? substr($row->in_time, 0, 5) : "", $row->out_time ? substr($row->out_time, 0, 5) : "", $row->ot_amount, $row->deduction_amount, (int) $row->is_manual_edit, $row->note, (int) $row->is_auto_checkout];
+              $editData = [$row->technician_id, $row->date->toDateString(), $row->status, $row->in_time ? substr($row->in_time, 0, 5) : "", $row->out_time ? substr($row->out_time, 0, 5) : "", $row->ot_amount, $row->deduction_amount, (int) $row->is_manual_edit, $row->note, (int) $row->is_auto_checkout, (int) $row->is_auto_checkin];
               $notWorkedData = [$row->technician_id, $row->date->toDateString(), "Not Worked", "", "", 0, 0, 0, $row->note, 0];
             @endphp
             <tr class="{{ $shopDay['kind'] === 'special' ? 'bg-violet-50' : ($shopDay['kind'] === 'weekly' ? 'bg-sky-50' : (in_array($row->status, ['Absent', 'No Pay Leave']) ? 'bg-rose-50' : (in_array($row->status, ['Leave', 'Paid Leave']) ? 'bg-amber-50' : 'bg-white'))) }} transition">
               <td class="px-4 py-3 font-mono">{{ $row->date->format('d M Y') }}@if($shopDay['closed'])<span class="mt-1 block text-xs font-semibold">{{ $shopDay['label'] }}</span>@endif</td>
               <td class="px-4 py-3 font-bold text-slate-900">{{ $row->technician->name }}</td>
-              <td class="px-4 py-3 font-mono text-slate-500">{{ $row->in_time ? Carbon\Carbon::parse($row->in_time)->format('h:i A') : '—' }}</td>
+              <td class="px-4 py-3 font-mono text-slate-500">
+                {{ $row->in_time ? Carbon\Carbon::parse($row->in_time)->format('h:i A') : '—' }}
+                @if($row->is_auto_checkin)
+                  <span class="block text-[10px] text-blue-600 font-semibold">Auto (scheduled open)</span>
+                @endif
+              </td>
               <td class="px-4 py-3 font-mono text-slate-500">
                 {{ $row->out_time ? Carbon\Carbon::parse($row->out_time)->format('h:i A') : '—' }}
                 @if($row->is_auto_checkout)
@@ -548,7 +554,10 @@
         if (staffId && schedule) {
           const coming = document.getElementById('inTimeInput');
           const leaving = document.getElementById('outTimeInput');
-          coming.value ||= schedule.start.slice(0, 5);
+          if (!coming.value) {
+            coming.value = schedule.start.slice(0, 5);
+            document.getElementById('attendanceAutoCheckin').value = '1';
+          }
           if (!leaving.value) {
             leaving.value = schedule.end.slice(0, 5);
             document.getElementById('attendanceAutoCheckout').value = '1';
@@ -574,6 +583,7 @@
         if (nonWorking) input.value = '';
       }
       if (nonWorking) {
+        document.getElementById('attendanceAutoCheckin').value = '0';
         document.getElementById('attendanceAutoCheckout').value = '0';
         for (const id of ['workingHoursInput', 'lateMinutesInput', 'earlyLeaveMinutesInput', 'otMinutesInput', 'otAmountInput']) {
           document.getElementById(id).value = '0';
@@ -600,6 +610,7 @@
         status: document.getElementById('statusSelect').value,
         in_time: document.getElementById('inTimeInput').value,
         out_time: document.getElementById('outTimeInput').value,
+        auto_filled_checkin: document.getElementById('attendanceAutoCheckin').value,
         auto_filled_checkout: document.getElementById('attendanceAutoCheckout').value,
       });
       Object.keys(fields).forEach(id => document.getElementById(id).value = '');
@@ -640,11 +651,12 @@
       }, 200);
     }
 
-    function editAttendance(techId, date, status, inTime, outTime, otAmount, deductionAmount, manual, note, autoCheckout = 0) {
+    function editAttendance(techId, date, status, inTime, outTime, otAmount, deductionAmount, manual, note, autoCheckout = 0, autoCheckin = 0) {
       document.getElementById('formHeader').textContent = 'Edit Attendance Record';
       document.getElementById('techSelect').value = techId;
       document.getElementById('dateInput').value = date;
       document.getElementById('statusSelect').value = status === 'Auto Closed' ? 'Present' : status;
+      document.getElementById('attendanceAutoCheckin').value = autoCheckin ? '1' : '0';
       document.getElementById('attendanceAutoCheckout').value = autoCheckout ? '1' : '0';
       document.getElementById('inTimeInput').value = inTime;
       document.getElementById('outTimeInput').value = outTime;

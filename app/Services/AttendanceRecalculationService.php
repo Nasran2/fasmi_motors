@@ -23,7 +23,7 @@ class AttendanceRecalculationService
                 return 'locked';
             }
             $before = $record->getAttributes();
-            $overrides = ['break_minutes' => $record->break_minutes, 'auto_filled_checkout' => $record->is_auto_checkout];
+            $overrides = ['break_minutes' => $record->break_minutes, 'auto_filled_checkin' => $record->is_auto_checkin, 'auto_filled_checkout' => $record->is_auto_checkout];
             if ($record->is_manual_edit) {
                 $overrides += ['ot_amount' => $record->ot_amount, 'deduction_amount' => $record->deduction_amount];
             }

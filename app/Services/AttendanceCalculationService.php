@@ -61,6 +61,7 @@ class AttendanceCalculationService
             'early_leave_deduction_amount' => 0,
             'half_day_deduction_amount' => 0,
             'deduction_amount' => 0,
+            'is_auto_checkin' => false,
             'is_auto_checkout' => false,
             'auto_checkout_reason' => null,
             'is_leave_day' => false,
@@ -97,20 +98,25 @@ class AttendanceCalculationService
         if ($nonWorking) {
             $result['break_minutes'] = 0;
             $overrides['ot_amount'] = null;
+            $overrides['auto_filled_checkin'] = false;
             $overrides['auto_filled_checkout'] = false;
         }
 
         if ($result['is_leave_day'] && strtolower(trim((string) $status)) === 'worked on leave day') {
-            $in ??= $open->copy();
+            if (! $in || ! empty($overrides['auto_filled_checkin'])) {
+                $in = $open->copy();
+                $result['is_auto_checkin'] = true;
+            }
             if (! $out) {
                 $out = $close->copy();
                 $overrides['auto_filled_checkout'] = true;
             }
         }
 
-        // If check-out is recorded without check-in, automatically use the staff member's opening time (system default or custom).
-        if (! $nonWorking && ! $in && $out) {
+        // If check-out is recorded without check-in (or marked auto check-in), use the staff member's opening time (system default or custom).
+        if (! $nonWorking && $out && (! $in || ! empty($overrides['auto_filled_checkin']))) {
             $in = $open->copy();
+            $result['is_auto_checkin'] = true;
         }
 
         // Apply auto checkout logic: if starting time is given, but outer time is missing
@@ -316,6 +322,7 @@ class AttendanceCalculationService
             'poya_holiday_days' => $records->where('leave_type', 'Poya Holiday')->count(),
             'custom_holiday_days' => $records->where('leave_type', 'Custom Holiday')->count(),
             'approved_leave_days' => $records->whereIn('status', ['Leave', 'Paid Leave'])->whereNull('leave_type')->count(),
+            'auto_checkin_days' => $records->where('is_auto_checkin', true)->count(),
             'auto_checkout_days' => $records->where('is_auto_checkout', true)->count(),
 
             'worked_minutes' => (int) $records->sum('working_minutes'),

@@ -240,6 +240,7 @@ class TechnicianController extends Controller
             'technician_id' => ['required', 'integer', Rule::exists('technicians', 'id')->whereNull('deleted_at')],
             'date' => ['required', 'date_format:Y-m-d'],
             'status' => ['required', Rule::in(['Present', 'Absent', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Leave', 'Paid Leave', 'No Pay Leave', 'Holiday', 'Early Leave', 'Late', 'Worked on Leave Day', 'Not Worked'])],
+            'auto_filled_checkin' => ['nullable', 'boolean'],
             'auto_filled_checkout' => ['nullable', 'boolean'],
             'in_time' => ['nullable', 'date_format:H:i'],
             'out_time' => ['nullable', 'date_format:H:i'],
@@ -247,7 +248,7 @@ class TechnicianController extends Controller
 
         return response()->json($calculator->calculateDailyAttendance(
             Technician::findOrFail($data['technician_id']), $data['date'], $data['status'], $data['in_time'] ?? null, $data['out_time'] ?? null,
-            ['auto_filled_checkout' => (bool) ($data['auto_filled_checkout'] ?? false)],
+            ['auto_filled_checkin' => (bool) ($data['auto_filled_checkin'] ?? false), 'auto_filled_checkout' => (bool) ($data['auto_filled_checkout'] ?? false)],
         ));
     }
 
@@ -259,6 +260,7 @@ class TechnicianController extends Controller
         $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
             'status' => ['required', Rule::in(['Present', 'Absent', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Leave', 'Paid Leave', 'No Pay Leave', 'Holiday', 'Early Leave', 'Late', 'Worked on Leave Day', 'Not Worked'])],
+            'auto_filled_checkin' => ['nullable', 'boolean'],
             'auto_filled_checkout' => ['nullable', 'boolean'],
             'in_time' => ['nullable', 'date_format:H:i'],
             'out_time' => ['nullable', 'date_format:H:i'],
@@ -321,7 +323,7 @@ class TechnicianController extends Controller
                     $status,
                     $request->input('in_time'),
                     $request->input('out_time'),
-                    ['auto_filled_checkout' => $request->boolean('auto_filled_checkout')] + ($isManual ? [
+                    ['auto_filled_checkin' => $request->boolean('auto_filled_checkin'), 'auto_filled_checkout' => $request->boolean('auto_filled_checkout')] + ($isManual ? [
                         'ot_amount' => $request->filled('ot_amount') ? (float) $request->input('ot_amount') : null,
                         'deduction_amount' => $request->filled('deduction_amount') ? (float) $request->input('deduction_amount') : null,
                     ] : [])
@@ -416,7 +418,7 @@ class TechnicianController extends Controller
             $metrics = $calculator->calculateDailyAttendance($staff, $date, $record->status,
                 $record->in_time ? substr($record->in_time, 0, 5) : null,
                 $record->out_time ? substr($record->out_time, 0, 5) : null,
-                ['break_minutes' => $record->break_minutes, 'auto_filled_checkout' => $record->is_auto_checkout]);
+                ['break_minutes' => $record->break_minutes, 'auto_filled_checkin' => $record->is_auto_checkin, 'auto_filled_checkout' => $record->is_auto_checkout]);
             $record->update($metrics + ['is_manual_edit' => false, 'edit_reason' => 'Recalculated using current attendance settings', 'edited_by' => auth()->id(), 'updated_by' => auth()->id()]);
             AuditLog::create(['user_id' => auth()->id(), 'event' => 'Attendance Recalculated', 'auditable_type' => $staff->getMorphClass(), 'auditable_id' => $staff->id, 'old_values' => $before, 'new_values' => $record->getAttributes(), 'ip_address' => $request->ip(), 'user_agent' => $request->userAgent()]);
         }, 3);
@@ -751,7 +753,7 @@ class TechnicianController extends Controller
                 'period_start', 'period_end', 'salary_cycle_mode', 'salary_period_days', 'carried_from_previous_month_days',
                 'carried_to_next_month_days', 'excluded_dates', 'basic_salary', 'daily_salary', 'attendance_salary_amount', 'working_days', 'worked_days',
                 'present_days', 'absent_days', 'half_days', 'weekly_leave_days', 'public_holiday_days', 'poya_holiday_days',
-                'custom_holiday_days', 'approved_leave_days', 'auto_checkout_days', 'salary_month_days', 'total_working_days',
+                'custom_holiday_days', 'approved_leave_days', 'auto_checkin_days', 'auto_checkout_days', 'salary_month_days', 'total_working_days',
                 'total_present_days', 'total_absent_days', 'leave_days', 'late_days', 'early_leave_days', 'worked_on_leave_days',
                 'total_worked_hours', 'total_ot_hours', 'leave_summary', 'ot_hours', 'ot_amount', 'commission', 'allowances',
                 'manual_additions', 'worked_on_leave_pay', 'gross_salary', 'advances', 'total_advance_deduction', 'late_deduction',
