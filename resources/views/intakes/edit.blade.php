@@ -28,11 +28,11 @@
                         <label><span class="label">Customer name</span><input id="customer_name" name="customer_name" value="{{ old('customer_name', $intake->bike->customer->name) }}" class="field" placeholder="Full name"></label>
                         <label><span class="label">Phone number <span class="text-xs font-normal text-slate-400">(optional)</span></span><input id="phone" name="phone" value="{{ old('phone', $intake->bike->customer->phone) }}" class="field" placeholder="07X XXX XXXX"></label>
                         <label class="md:col-span-2"><span class="label">Address</span><input id="address" name="address" value="{{ old('address', $intake->bike->customer->address) }}" class="field" placeholder="Customer address"></label>
-                        <label><span class="label">Brand</span><input name="brand" value="{{ old('brand', $intake->bike->brand) }}" class="field" placeholder="Yamaha, Honda, Bajaj..."></label>
-                        <label><span class="label">Color</span><input name="color" value="{{ old('color', $intake->bike->color) }}" class="field" placeholder="Bike color"></label>
+                        <label><span class="label">Brand</span><input id="brand" name="brand" value="{{ old('brand', $intake->bike->brand) }}" class="field" placeholder="Yamaha, Honda, Bajaj..."></label>
+                        <label><span class="label">Color</span><input id="color" name="color" value="{{ old('color', $intake->bike->color) }}" class="field" placeholder="Bike color"></label>
                         <label><span class="label">Chassis number</span><input id="chassis_number" name="chassis_number" value="{{ old('chassis_number', $intake->bike->chassis_number) }}" class="field" maxlength="100" placeholder="Enter chassis / frame number">@error('chassis_number')<span class="mt-1 block text-xs text-red-600">{{ $message }}</span>@enderror</label>
                         <label><span class="label">NIC</span><input id="nic" name="nic" value="{{ old('nic', $intake->bike->customer->nic) }}" class="field" placeholder="National ID"></label>
-                        <label><span class="label">Current mileage</span><input type="number" name="current_mileage" value="{{ old('current_mileage', $intake->current_mileage) }}" class="field" placeholder="Current KM"></label>
+                        <label><span class="label">Current mileage</span><input id="current_mileage" type="number" name="current_mileage" value="{{ old('current_mileage', $intake->current_mileage) }}" class="field" placeholder="Current KM"></label>
                         <label class="md:col-span-2"><span class="label">Complaint / customer issue <em class="not-italic text-red-500">*</em></span><textarea name="complaint" class="field min-h-24" rows="3" required placeholder="Describe the repair issue clearly...">{{ old('complaint', $intake->complaint) }}</textarea></label>
                     </div>
                 </section>
@@ -80,7 +80,7 @@
 
                 <div class="mt-5 grid gap-4 border-t border-slate-100 pt-5 md:grid-cols-2">
                     <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4"><label class="flex cursor-pointer items-center gap-3 font-bold text-slate-800"><input type="checkbox" name="is_service" value="1" class="size-4 accent-red-600" onchange="document.getElementById('service-fields').classList.toggle('hidden',!this.checked)" @checked(old('is_service', $intake->is_service))> Service job</label><p class="ml-7 mt-1 text-[11px] text-slate-400">Schedule the customer's next service reminder.</p><div id="service-fields" class="mt-3 {{ old('is_service', $intake->is_service) ? '' : 'hidden' }} grid gap-3 sm:grid-cols-2"><label><span class="label">Next service KM</span><input type="number" name="next_service_km" value="{{ old('next_service_km', $intake->next_service_km) }}" class="field" placeholder="Next service KM"></label><label><span class="label">Next service Date</span><input type="date" name="next_service_date" value="{{ old('next_service_date', $intake->next_service_date?->format('Y-m-d')) }}" class="field"></label></div></div>
-                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4"><label class="flex cursor-pointer items-center gap-3 font-bold text-slate-800"><input type="checkbox" name="is_technician_bike" value="1" class="size-4 accent-red-600" onchange="document.getElementById('tech-field').classList.toggle('hidden',!this.checked)" @checked(old('is_technician_bike', $intake->bike->is_technician_bike))> Technician bike</label><p class="ml-7 mt-1 text-[11px] text-slate-400">Link this intake to an internal technician.</p><select id="tech-field" name="technician_id" class="field mt-3 {{ old('is_technician_bike', $intake->bike->is_technician_bike) ? '' : 'hidden' }}"><option value="">Select technician</option>@foreach($technicians as $t)<option value="{{ $t->id }}" @selected(old('technician_id', $intake->bike->technician_id)==$t->id)>{{ $t->name }}</option>@endforeach</select></div>
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4"><label class="flex cursor-pointer items-center gap-3 font-bold text-slate-800"><input type="checkbox" id="is_technician_bike" name="is_technician_bike" value="1" class="size-4 accent-red-600" onchange="document.getElementById('tech-field').classList.toggle('hidden',!this.checked)" @checked(old('is_technician_bike', $intake->bike->is_technician_bike))> Technician bike</label><p class="ml-7 mt-1 text-[11px] text-slate-400">Link this intake to an internal technician.</p><select id="tech-field" name="technician_id" class="field mt-3 {{ old('is_technician_bike', $intake->bike->is_technician_bike) ? '' : 'hidden' }}"><option value="">Select technician</option>@foreach($technicians as $t)<option value="{{ $t->id }}" @selected(old('technician_id', $intake->bike->technician_id)==$t->id)>{{ $t->name }}</option>@endforeach</select></div>
                 </div>
             </section>
 
@@ -91,159 +91,5 @@
         </form>
     </div>
 
-    <script>
-        let timer;
-        const inputs = ['bike_number', 'customer_name', 'phone'].map(id => document.getElementById(id));
-        
-        inputs.forEach(input => {
-            if(!input) return;
-            input.addEventListener('input', event => {
-                clearTimeout(timer);
-                timer = setTimeout(async () => {
-                    const term = event.target.value.trim();
-                    const empty = document.getElementById('lookup-empty');
-                    const container = document.getElementById('lookup-results-container');
-                    const list = document.getElementById('lookup-results');
-                    const statusText = document.getElementById('lookup-status') || document.querySelector('#lookup-heading p');
-                    
-                    if (term.length < 1) { 
-                        empty.classList.remove('hidden'); 
-                        container.classList.add('hidden');
-                        document.getElementById('lookup-empty-text').textContent = 'Enter a bike number, name, or phone.';
-                        if(statusText) statusText.textContent = 'Waiting for input';
-                        return; 
-                    }
-                    
-                    if(statusText) statusText.textContent = 'Searching...';
-                    const response = await fetch(@json(url('/bike-intakes/lookup')) + '/' + encodeURIComponent(term));
-                    if (!response.ok) {
-                        if(statusText) statusText.textContent = 'Error fetching results';
-                        return;
-                    }
-                    const data = await response.json();
-                    
-                    if(statusText) statusText.textContent = 'Results found';
-                    renderLookupResults(data.bikes, data.customers);
-                }, 450);
-            });
-        });
-        
-        window.populateForm = function(item, type) {
-            if (type === 'bike') {
-                document.getElementById('bike_number').value = item.number || '';
-                document.getElementById('bike_model').value = item.model || '';
-                document.getElementById('chassis_number').value = item.chassis_number || '';
-                if (item.customer) {
-                    document.getElementById('phone').value = item.customer.phone || '';
-                    document.getElementById('customer_name').value = item.customer.name || '';
-                    document.getElementById('address').value = item.customer.address || '';
-                    document.getElementById('nic').value = item.customer.nic || '';
-                }
-            } else if (type === 'customer') {
-                document.getElementById('phone').value = item.phone || '';
-                document.getElementById('customer_name').value = item.name || '';
-                document.getElementById('address').value = item.address || '';
-                document.getElementById('nic').value = item.nic || '';
-            }
-            
-            // Provide feedback
-            const container = document.getElementById('lookup-results-container');
-            container.innerHTML = `
-                <div class="p-5 text-center">
-                    <div class="mx-auto grid size-12 place-items-center rounded-full bg-emerald-100 text-emerald-600 mb-3"><svg class="size-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></div>
-                    <p class="font-bold text-slate-800 text-sm">Form populated!</p>
-                    <p class="text-xs text-slate-500 mt-1">You can continue editing the details.</p>
-                </div>
-            `;
-            setTimeout(() => {
-                document.getElementById('lookup-empty').classList.remove('hidden');
-                container.classList.add('hidden');
-                document.getElementById('lookup-results-container').innerHTML = '<div id="lookup-results" class="max-h-[500px] overflow-y-auto"></div>';
-            }, 2500);
-        };
-        
-        function renderLookupResults(bikesData, customersData) {
-            try {
-                const empty = document.getElementById('lookup-empty');
-                const container = document.getElementById('lookup-results-container');
-                const list = document.getElementById('lookup-results');
-                
-                // Force into arrays in case Laravel serialized them as JSON objects
-                const bikes = Array.isArray(bikesData) ? bikesData : Object.values(bikesData || {});
-                const customers = Array.isArray(customersData) ? customersData : Object.values(customersData || {});
-                
-                if (bikes.length === 0 && customers.length === 0) {
-                    empty.classList.remove('hidden');
-                    if (container) container.classList.add('hidden');
-                    document.getElementById('lookup-empty-text').textContent = 'No matching records found.';
-                    return;
-                }
-                
-                empty.classList.add('hidden');
-                if (container) container.classList.remove('hidden');
-                
-                let html = '';
-                if (bikes.length > 0) {
-                    html += `<div class="px-5 py-2 bg-slate-50 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-y border-slate-100">Matching Bikes</div>`;
-                    bikes.forEach(bike => {
-                        const cname = (bike.customer && bike.customer.name) ? bike.customer.name : 'Walk-in';
-                        const cphone = (bike.customer && bike.customer.phone) ? bike.customer.phone : '';
-                        const bikenumber = bike.number || '';
-                        const bikemodel = bike.model || '';
-                        
-                        let dueBadge = '';
-                        if (bike.total_due && parseFloat(bike.total_due) > 0) {
-                            dueBadge = `<div class="mt-1 inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-600 ring-1 ring-inset ring-red-500/10"><svg class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Due: Rs ${parseFloat(bike.total_due).toFixed(2)}</div>`;
-                        }
-                        
-                        html += `
-                            <div class="p-4 border-b border-slate-100 hover:bg-emerald-50 cursor-pointer transition flex justify-between items-center group" onclick='populateForm(${JSON.stringify(bike).replace(/'/g, "&#39;")}, "bike")'>
-                                <div>
-                                    <div class="font-bold text-slate-800 text-sm group-hover:text-emerald-700">${bikenumber} <span class="text-xs text-slate-500 font-normal ml-1">${bikemodel}</span></div>
-                                    <div class="text-xs text-slate-500 mt-0.5">${cname} ${cphone ? '· '+cphone : ''}</div>
-                                    ${dueBadge}
-                                </div>
-                                <button type="button" class="text-xs font-bold text-emerald-600 bg-emerald-100 px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition">Select</button>
-                            </div>
-                        `;
-                    });
-                }
-                if (customers.length > 0) {
-                    html += `<div class="px-5 py-2 bg-slate-50 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-y border-slate-100">Matching Customers</div>`;
-                    customers.forEach(customer => {
-                        const cname = customer.name || '';
-                        const cphone = customer.phone || 'No phone';
-                        html += `
-                            <div class="p-4 border-b border-slate-100 hover:bg-blue-50 cursor-pointer transition flex justify-between items-center group" onclick='populateForm(${JSON.stringify(customer).replace(/'/g, "&#39;")}, "customer")'>
-                                <div>
-                                    <div class="font-bold text-slate-800 text-sm group-hover:text-blue-700">${cname}</div>
-                                    <div class="text-xs text-slate-500 mt-0.5">${cphone}</div>
-                                </div>
-                                <button type="button" class="text-xs font-bold text-blue-600 bg-blue-100 px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition">Select</button>
-                            </div>
-                        `;
-                    });
-                }
-                
-                if (list) {
-                    list.innerHTML = html;
-                } else if (container) {
-                    container.innerHTML = `<div id="lookup-results" class="max-h-[500px] overflow-y-auto">${html}</div>`;
-                }
-                
-                // Debugging output directly into the container if it's completely empty
-                if (container && container.innerHTML.trim() === '') {
-                    container.innerHTML = `<div class="p-5 text-red-500 font-mono text-xs">Debug: html_len=${html.length}, bikes=${bikes.length}, list=${!!list}</div>`;
-                }
-                
-            } catch (e) {
-                console.error("Lookup render error", e);
-                document.getElementById('lookup-empty').classList.remove('hidden');
-                if (document.getElementById('lookup-results-container')) {
-                    document.getElementById('lookup-results-container').classList.add('hidden');
-                }
-                document.getElementById('lookup-empty-text').textContent = 'Error rendering: ' + e.message;
-            }
-        }
-    </script>
+    @include('intakes.partials.lookup-script')
 </x-layouts::app>

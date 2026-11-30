@@ -65,11 +65,16 @@ class BikeIntakeController extends Controller
         $clean = preg_replace('/[^A-Za-z0-9]/', '', $term);
         $words = array_filter(explode(' ', $term));
 
-        $bikes = Bike::with('customer', 'technician', 'intakes.jobCard.invoice')
+        $bikes = Bike::with([
+            'customer',
+            'technician',
+            'intakes' => fn ($q) => $q->latest('intake_date')->latest('id')->with('jobCard.invoice'),
+        ])
             ->withSum('invoices as total_due', 'due_amount')
             ->where(function ($q) use ($term, $clean, $words) {
                 $q->where('number', 'like', "%{$term}%")
                     ->orWhere('model', 'like', "%{$term}%")
+                    ->orWhere('chassis_number', 'like', "%{$term}%")
                     ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"));
                 if ($clean !== '') {
                     $q->orWhereRaw("replace(replace(number, '-', ''), ' ', '') like ?", ["%{$clean}%"])
@@ -88,7 +93,13 @@ class BikeIntakeController extends Controller
                 }
             })
             ->limit(10)
-            ->get();
+            ->get()
+            ->each(function (Bike $bike) {
+                $latestIntake = $bike->intakes->first();
+                if ($bike->last_mileage === null && $latestIntake?->current_mileage !== null) {
+                    $bike->last_mileage = $latestIntake->current_mileage;
+                }
+            });
 
         $customers = Customer::doesntHave('bikes')
             ->where(function ($q) use ($term, $clean, $words) {
@@ -124,10 +135,23 @@ class BikeIntakeController extends Controller
             $phone = $v['phone'] ?? '';
             $bike = Bike::with('customer')->where('number', strtoupper($v['bike_number']))->first();
             if ($bike) {
-                $bike->customer->update(['name' => $v['customer_name'] ?? $bike->customer->name, 'phone' => $phone !== '' ? $phone : $bike->customer->phone]);
+                $bike->customer->update([
+                    'name' => filled($v['customer_name'] ?? null) ? $v['customer_name'] : $bike->customer->name,
+                    'phone' => $phone !== '' ? $phone : $bike->customer->phone,
+                    'address' => $r->filled('address') ? $r->address : $bike->customer->address,
+                    'nic' => $r->filled('nic') ? $r->nic : $bike->customer->nic,
+                ]);
                 $isStaffBike = $r->boolean('is_technician_bike') || (bool) $bike->is_technician_bike;
                 $staffTechId = $r->boolean('is_technician_bike') ? $r->technician_id : $bike->technician_id;
-                $bike->update(['model' => $v['bike_model'], 'chassis_number' => $v['chassis_number'] ?? $bike->chassis_number, 'brand' => $r->brand, 'color' => $r->color, 'last_mileage' => $r->current_mileage, 'is_technician_bike' => $isStaffBike, 'technician_id' => $staffTechId]);
+                $bike->update([
+                    'model' => $v['bike_model'],
+                    'chassis_number' => $r->filled('chassis_number') ? $v['chassis_number'] : $bike->chassis_number,
+                    'brand' => $r->filled('brand') ? $r->brand : $bike->brand,
+                    'color' => $r->filled('color') ? $r->color : $bike->color,
+                    'last_mileage' => $r->filled('current_mileage') ? $r->current_mileage : $bike->last_mileage,
+                    'is_technician_bike' => $isStaffBike,
+                    'technician_id' => $staffTechId,
+                ]);
             } else {
                 $customer = $phone !== '' ? Customer::where('phone', $phone)->first() : null;
                 if ($customer) {
@@ -185,8 +209,21 @@ class BikeIntakeController extends Controller
             $phone = $v['phone'] ?? '';
             $bike = Bike::with('customer')->where('number', strtoupper($v['bike_number']))->first();
             if ($bike) {
-                $bike->customer->update(['name' => $v['customer_name'] ?? $bike->customer->name, 'phone' => array_key_exists('phone', $v) ? $phone : $bike->customer->phone]);
-                $bike->update(['model' => $v['bike_model'], 'chassis_number' => array_key_exists('chassis_number', $v) ? $v['chassis_number'] : $bike->chassis_number, 'brand' => $r->brand, 'color' => $r->color, 'last_mileage' => $r->current_mileage, 'is_technician_bike' => $r->boolean('is_technician_bike'), 'technician_id' => $r->technician_id]);
+                $bike->customer->update([
+                    'name' => $v['customer_name'] ?? $bike->customer->name,
+                    'phone' => array_key_exists('phone', $v) ? $phone : $bike->customer->phone,
+                    'address' => $r->has('address') ? $r->address : $bike->customer->address,
+                    'nic' => $r->has('nic') ? $r->nic : $bike->customer->nic,
+                ]);
+                $bike->update([
+                    'model' => $v['bike_model'],
+                    'chassis_number' => array_key_exists('chassis_number', $v) ? $v['chassis_number'] : $bike->chassis_number,
+                    'brand' => $r->has('brand') ? $r->brand : $bike->brand,
+                    'color' => $r->has('color') ? $r->color : $bike->color,
+                    'last_mileage' => $r->has('current_mileage') ? $r->current_mileage : $bike->last_mileage,
+                    'is_technician_bike' => $r->boolean('is_technician_bike'),
+                    'technician_id' => $r->technician_id,
+                ]);
             } else {
                 $customer = $phone !== '' ? Customer::where('phone', $phone)->first() : null;
                 if ($customer) {

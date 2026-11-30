@@ -133,3 +133,64 @@ test('same account transfers are rejected', function () {
         'amount' => 100, 'transfer_date' => today()->toDateString(),
     ])->assertRedirect(route('finance.index'))->assertSessionHasErrors('from_account_id');
 });
+
+test('smart bike lookup exposes and populates brand, color, mileage, address, and nic across create and edit forms', function () {
+    $this->post(route('intakes.store'), [
+        'bike_number' => 'BLU-7242',
+        'bike_model' => 'FZ V4 Hybrid',
+        'customer_name' => 'K A P C SIRIWARDANA',
+        'phone' => '0773460420',
+        'address' => '123 Main Street, Kandy',
+        'brand' => 'Yamaha',
+        'color' => 'Matte Blue',
+        'chassis_number' => 'ME1RGA667T0088847',
+        'nic' => '199012345678',
+        'current_mileage' => 14500,
+        'complaint' => 'Full service',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $intake = BikeIntake::with('bike.customer')->firstOrFail();
+
+    // Even if last_mileage on the bike was null on legacy data, lookup falls back to the latest intake mileage.
+    $intake->bike->update(['last_mileage' => null]);
+
+    $this->getJson(route('intakes.lookup', ['query' => 'BLU-7242']))
+        ->assertOk()
+        ->assertJsonPath('bikes.0.number', 'BLU-7242')
+        ->assertJsonPath('bikes.0.model', 'FZ V4 Hybrid')
+        ->assertJsonPath('bikes.0.brand', 'Yamaha')
+        ->assertJsonPath('bikes.0.color', 'Matte Blue')
+        ->assertJsonPath('bikes.0.chassis_number', 'ME1RGA667T0088847')
+        ->assertJsonPath('bikes.0.last_mileage', 14500)
+        ->assertJsonPath('bikes.0.customer.address', '123 Main Street, Kandy')
+        ->assertJsonPath('bikes.0.customer.nic', '199012345678');
+
+    $this->get(route('intakes.create'))
+        ->assertOk()
+        ->assertSee('id="brand"', false)
+        ->assertSee('id="color"', false)
+        ->assertSee('id="current_mileage"', false)
+        ->assertSee("setFieldValue('brand'", false)
+        ->assertSee("setFieldValue('color'", false)
+        ->assertSee("setFieldValue('current_mileage'", false);
+
+    $this->get(route('intakes.edit', $intake))
+        ->assertOk()
+        ->assertSee('id="brand"', false)
+        ->assertSee('id="color"', false)
+        ->assertSee('id="current_mileage"', false)
+        ->assertSee('id="is_technician_bike"', false);
+
+    // Repeat intake without re-entering optional fields preserves existing bike/customer metadata.
+    $this->post(route('intakes.store'), [
+        'bike_number' => 'BLU-7242',
+        'bike_model' => 'FZ V4 Hybrid',
+        'complaint' => 'Oil change',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $bike = $intake->bike->fresh('customer');
+    expect($bike->brand)->toBe('Yamaha')
+        ->and($bike->color)->toBe('Matte Blue')
+        ->and($bike->customer->address)->toBe('123 Main Street, Kandy')
+        ->and($bike->customer->nic)->toBe('199012345678');
+});
