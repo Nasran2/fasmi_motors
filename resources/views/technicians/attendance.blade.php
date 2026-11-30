@@ -9,10 +9,10 @@
         <p class="page-subtitle">Track technician In/Out punches, working minutes, OT slabs, and attendance status</p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <a href="{{ route('technicians.attendance.export', request()->query()) }}" class="btn-secondary flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800" title="Export matching attendance to Excel">
+        <a href="{{ route('technicians.attendance.export', request()->query()) }}" data-attendance-export="excel" data-base-href="{{ route('technicians.attendance.export') }}" class="btn-secondary flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800" title="Export matching attendance to Excel">
           📊 Export Excel
         </a>
-        <a href="{{ route('technicians.attendance.export', array_merge(request()->query(), ['format' => 'pdf'])) }}" target="_blank" class="btn-secondary flex items-center gap-1.5 text-rose-700 hover:text-rose-800" title="Export matching attendance to PDF">
+        <a href="{{ route('technicians.attendance.export', array_merge(request()->query(), ['format' => 'pdf'])) }}" data-attendance-export="pdf" data-base-href="{{ route('technicians.attendance.export') }}" target="_blank" class="btn-secondary flex items-center gap-1.5 text-rose-700 hover:text-rose-800" title="Export matching attendance to PDF">
           📄 Export PDF
         </a>
         <button type="button" onclick="openImportModal()" class="btn-secondary flex items-center gap-1">
@@ -228,7 +228,9 @@
     </form>
 
     {{-- Filter Search --}}
-    <form class="panel bg-white border border-slate-200 rounded-xl p-5 shadow-sm grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 items-end"
+    <form id="attendance-filter-form"
+          data-no-live-filter
+          class="panel bg-white border border-slate-200 rounded-xl p-5 shadow-sm grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 items-end"
           x-data="{ filterType: @js(request('filter_type', (request()->filled('from') || request()->filled('to')) ? 'range' : (request()->filled('date') ? 'day' : 'month'))) }">
       @if($previewBatch)<input type="hidden" name="batch" value="{{ $previewBatch->id }}">@endif
 
@@ -288,10 +290,10 @@
 
       <div class="flex gap-2 w-full">
         <button type="submit" class="btn-secondary flex-1">Apply Filters</button>
-        <a href="{{ route('technicians.attendance.export', request()->query()) }}" class="btn-secondary flex items-center justify-center px-3 text-emerald-700 hover:text-emerald-800 font-bold" title="Export filtered records to Excel (.xlsx)">
+        <a href="{{ route('technicians.attendance.export', request()->query()) }}" data-attendance-export="excel" data-base-href="{{ route('technicians.attendance.export') }}" class="btn-secondary flex items-center justify-center px-3 text-emerald-700 hover:text-emerald-800 font-bold" title="Export filtered records to Excel (.xlsx)">
           📊 Excel
         </a>
-        <a href="{{ route('technicians.attendance.export', array_merge(request()->query(), ['format' => 'pdf'])) }}" target="_blank" class="btn-secondary flex items-center justify-center px-3 text-rose-700 hover:text-rose-800 font-bold" title="Export filtered records to PDF">
+        <a href="{{ route('technicians.attendance.export', array_merge(request()->query(), ['format' => 'pdf'])) }}" data-attendance-export="pdf" data-base-href="{{ route('technicians.attendance.export') }}" target="_blank" class="btn-secondary flex items-center justify-center px-3 text-rose-700 hover:text-rose-800 font-bold" title="Export filtered records to PDF">
           📄 PDF
         </a>
       </div>
@@ -321,11 +323,11 @@
           <span class="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-extrabold text-slate-700">{{ $records->total() }}</span>
         </div>
         <div class="flex items-center gap-3 text-xs">
-          <a href="{{ route('technicians.attendance.export', request()->query()) }}" class="font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1">
+          <a href="{{ route('technicians.attendance.export', request()->query()) }}" data-attendance-export="excel" data-base-href="{{ route('technicians.attendance.export') }}" class="font-bold text-emerald-700 hover:text-emerald-800 hover:underline flex items-center gap-1">
             📊 Export Excel
           </a>
           <span class="text-slate-300">|</span>
-          <a href="{{ route('technicians.attendance.export', array_merge(request()->query(), ['format' => 'pdf'])) }}" target="_blank" class="font-bold text-rose-700 hover:text-rose-800 hover:underline flex items-center gap-1">
+          <a href="{{ route('technicians.attendance.export', array_merge(request()->query(), ['format' => 'pdf'])) }}" data-attendance-export="pdf" data-base-href="{{ route('technicians.attendance.export') }}" target="_blank" class="font-bold text-rose-700 hover:text-rose-800 hover:underline flex items-center gap-1">
             📄 Export PDF
           </a>
         </div>
@@ -681,5 +683,43 @@
     function closeImportModal() {
       document.getElementById('importModal').close();
     }
+
+    function syncAttendanceExportLinks() {
+      const form = document.getElementById('attendance-filter-form');
+      if (!form) return;
+
+      const params = new URLSearchParams();
+      form.querySelectorAll('input[name], select[name]').forEach((field) => {
+        if (field.disabled) return;
+        const val = String(field.value ?? '').trim();
+        if (val !== '') {
+          params.set(field.name, val);
+        }
+      });
+
+      document.querySelectorAll('[data-attendance-export]').forEach((link) => {
+        const baseHref = link.dataset.baseHref;
+        if (!baseHref) return;
+        const linkParams = new URLSearchParams(params.toString());
+        if (link.dataset.attendanceExport === 'pdf') {
+          linkParams.set('format', 'pdf');
+        } else {
+          linkParams.delete('format');
+        }
+        const query = linkParams.toString();
+        link.href = query ? `${baseHref}?${query}` : baseHref;
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('attendance-filter-form');
+      if (!form) return;
+      syncAttendanceExportLinks();
+      form.addEventListener('input', syncAttendanceExportLinks);
+      form.addEventListener('change', () => setTimeout(syncAttendanceExportLinks, 0));
+      document.querySelectorAll('[data-attendance-export]').forEach((link) => {
+        link.addEventListener('click', syncAttendanceExportLinks);
+      });
+    });
   </script>
 </x-layouts::app>

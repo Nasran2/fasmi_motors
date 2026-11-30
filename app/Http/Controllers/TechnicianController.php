@@ -178,6 +178,8 @@ class TechnicianController extends Controller
             'month' => ['nullable', 'date_format:Y-m'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'technician' => ['nullable', 'integer'],
+            'status' => ['nullable', 'string', 'max:80'],
             'format' => ['nullable', 'in:excel,pdf,csv'],
         ]);
 
@@ -189,12 +191,13 @@ class TechnicianController extends Controller
             $label = $from->format('Y-m-d');
         }
 
-        $technician = $request->filled('technician') ? Technician::find($request->technician) : null;
+        $technicianId = $request->filled('technician') ? $request->integer('technician') : null;
+        $technician = $technicianId ? Technician::find($technicianId) : null;
         $status = $request->input('status');
 
         $query = TechnicianAttendance::with('technician')
             ->whereBetween('date', [$from->toDateString(), $to->toDateString()])
-            ->when($technician, fn (Builder $q) => $q->where('technician_id', $technician->id))
+            ->when($technicianId, fn (Builder $q) => $q->where('technician_id', $technicianId))
             ->when($status, fn (Builder $q, $s) => $q->where('status', $s))
             ->orderBy('date', 'asc')
             ->orderBy('technician_id', 'asc');

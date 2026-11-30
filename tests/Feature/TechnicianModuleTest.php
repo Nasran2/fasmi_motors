@@ -552,3 +552,80 @@ it('keeps working days calendar-fixed and adjusts present days and leave days fo
     $slip = $this->get(route('technicians.salaries.slip', $sheet))->assertOk();
     $slip->assertSee('Half days');
 });
+
+it('exports attendance PDF only for the selected month and technician and keeps filter form links synced', function () {
+    $chamara = Technician::create([
+        'name' => 'Chamara',
+        'phone' => '0771112233',
+        'basic_salary' => 35000,
+        'salary_type' => 'Monthly',
+        'active' => true,
+    ]);
+
+    $otherTech = Technician::create([
+        'name' => 'Kavishka',
+        'phone' => '0774445566',
+        'basic_salary' => 30000,
+        'salary_type' => 'Monthly',
+        'active' => true,
+    ]);
+
+    TechnicianAttendance::create([
+        'technician_id' => $chamara->id,
+        'date' => '2026-11-15',
+        'status' => 'Present',
+        'working_hours' => 8,
+        'working_minutes' => 480,
+        'created_by' => auth()->id(),
+    ]);
+
+    TechnicianAttendance::create([
+        'technician_id' => $chamara->id,
+        'date' => '2026-10-15',
+        'status' => 'Present',
+        'working_hours' => 8,
+        'working_minutes' => 480,
+        'created_by' => auth()->id(),
+    ]);
+
+    TechnicianAttendance::create([
+        'technician_id' => $otherTech->id,
+        'date' => '2026-11-15',
+        'status' => 'Present',
+        'working_hours' => 8,
+        'working_minutes' => 480,
+        'created_by' => auth()->id(),
+    ]);
+
+    $page = $this->get(route('technicians.attendance.index', [
+        'filter_type' => 'month',
+        'month' => '2026-11',
+        'technician' => $chamara->id,
+    ]));
+
+    $page->assertOk();
+    $page->assertSee('id="attendance-filter-form"', false);
+    $page->assertSee('data-no-live-filter', false);
+    $page->assertSee('data-attendance-export="pdf"', false);
+    $page->assertSee('syncAttendanceExportLinks()', false);
+
+    $captured = null;
+    view()->composer('technicians.exports.attendance-pdf', function ($view) use (&$captured) {
+        $captured = $view->getData();
+    });
+
+    $pdfRes = $this->get(route('technicians.attendance.export', [
+        'filter_type' => 'month',
+        'month' => '2026-11',
+        'technician' => $chamara->id,
+        'format' => 'pdf',
+    ]));
+
+    $pdfRes->assertOk();
+    expect($pdfRes->headers->get('content-disposition'))->toContain('attendance_chamara_2026-11.pdf')
+        ->and($captured)->not->toBeNull()
+        ->and($captured['technician']?->id)->toBe($chamara->id)
+        ->and($captured['records'])->toHaveCount(1)
+        ->and($captured['records']->first()->technician_id)->toBe($chamara->id)
+        ->and($captured['records']->first()->date->toDateString())->toBe('2026-11-15');
+});
