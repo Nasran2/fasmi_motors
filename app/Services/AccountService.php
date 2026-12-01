@@ -41,9 +41,10 @@ class AccountService
         CarbonInterface|string|null $transactionDate = null,
         ?string $category = null,
         ?string $fundingSource = null,
-        ?string $convertedFromMethod = null
+        ?string $convertedFromMethod = null,
+        ?int $createdBy = null
     ): AccountTransaction {
-        return DB::transaction(function () use ($accountType, $transactionType, $amount, $description, $reference, $paymentMethod, $note, $accountId, $transactionDate, $category, $fundingSource, $convertedFromMethod) {
+        return DB::transaction(function () use ($accountType, $transactionType, $amount, $description, $reference, $paymentMethod, $note, $accountId, $transactionDate, $category, $fundingSource, $convertedFromMethod, $createdBy) {
 
             // Determine debit/credit logic based on transaction type and account
             // Income/receipts increase balance
@@ -142,7 +143,7 @@ class AccountService
                     ? trim(($note ? $note.' · ' : '').'Source: '.OutgoingFundingService::SOURCES[$fundingSource])
                     : $note,
                 'status' => 'active',
-                'created_by' => auth()->id() ?? 1,
+                'created_by' => $createdBy ?? auth()->id() ?? 1,
             ]);
 
             $this->recalculateBalances($account);

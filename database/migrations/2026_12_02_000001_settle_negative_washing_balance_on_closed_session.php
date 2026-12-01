@@ -5,6 +5,7 @@ use App\Models\AccountTransaction;
 use App\Models\CashierSession;
 use App\Services\WashingSettlementService;
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -35,7 +36,9 @@ return new class extends Migration
 
         if ($washingBalance < -0.001) {
             $at = $latestSession->closed_at ?? $latestSession->session_date->copy()->endOfDay();
-            app(WashingSettlementService::class)->settle($latestSession, $washingBalance, 0.0, $at, 'closing');
+            DB::transaction(function () use ($latestSession, $washingBalance, $at) {
+                app(WashingSettlementService::class)->settle($latestSession, $washingBalance, 0.0, $at, 'closing');
+            });
         }
     }
 

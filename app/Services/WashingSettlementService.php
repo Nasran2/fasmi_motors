@@ -17,6 +17,9 @@ class WashingSettlementService
             return;
         }
 
+        // Migrations have no authenticated user; retain the cashier's audit identity.
+        $createdBy = auth()->id() ?? $session->closed_by ?? $session->opened_by;
+
         if ($balance < -0.001) {
             $deficit = round(abs($balance), 2);
             $settleCash = min($deficit, max(0, round(-$cash, 2)));
@@ -30,11 +33,11 @@ class WashingSettlementService
                     'transfer_no' => 'AT-CASHIER-'.$session->id.'-'.Str::upper(Str::random(6)),
                     'from_account_id' => Account::systemAccount('main')->id, 'to_account_id' => Account::systemAccount('washing')->id,
                     'amount' => $amount, 'transfer_date' => $at, 'payment_method' => $method, 'status' => 'Completed',
-                    'reference_number' => 'Cashier #'.$session->id, 'note' => $description, 'created_by' => auth()->id(),
+                    'reference_number' => 'Cashier #'.$session->id, 'note' => $description, 'created_by' => $createdBy,
                 ]);
                 foreach (['main' => 'transfer_out', 'washing' => 'transfer_in'] as $type => $transactionType) {
                     app(AccountService::class)->recordTransaction($type, $transactionType, $amount, $description,
-                        $transfer, $method, transactionDate: $at, category: 'cashier_washing_sweep');
+                        $transfer, $method, transactionDate: $at, category: 'cashier_washing_sweep', createdBy: $createdBy);
                 }
             }
 
@@ -53,11 +56,11 @@ class WashingSettlementService
                 'transfer_no' => 'AT-CASHIER-'.$session->id.'-'.Str::upper(Str::random(6)),
                 'from_account_id' => Account::systemAccount('washing')->id, 'to_account_id' => Account::systemAccount('main')->id,
                 'amount' => $amount, 'transfer_date' => $at, 'payment_method' => $method, 'status' => 'Completed',
-                'reference_number' => 'Cashier #'.$session->id, 'note' => $description, 'created_by' => auth()->id(),
+                'reference_number' => 'Cashier #'.$session->id, 'note' => $description, 'created_by' => $createdBy,
             ]);
             foreach (['washing' => 'transfer_out', 'main' => 'transfer_in'] as $type => $transactionType) {
                 app(AccountService::class)->recordTransaction($type, $transactionType, $amount, $description,
-                    $transfer, $method, transactionDate: $at, category: 'cashier_washing_sweep');
+                    $transfer, $method, transactionDate: $at, category: 'cashier_washing_sweep', createdBy: $createdBy);
             }
         }
     }
