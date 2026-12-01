@@ -560,3 +560,47 @@ it('shows Session Net before Adjustments as credits minus debits in the account 
         ->assertSeeTextInOrder(['Credits', 'Debits', 'Session Net', 'Adjustments (+ / −)', 'Balance'])
         ->assertSeeText('+900.00');
 });
+
+it('exposes the full reconciled main account balance on expenses after closing the day cashier', function () {
+    $today = today()->toDateString();
+    Account::systemAccount('main')->update(['opening_balance' => 10623]);
+
+    $session = $this->service->open(5000, 'Start day', separateCash: true, allocations: [
+        'main' => 10623, 'spare_parts' => 0, 'bank' => 0, 'washing' => 0,
+    ]);
+
+    $this->accounts->recordTransaction('main', 'income', 18200, 'Service cash', paymentMethod: 'Cash');
+    $this->accounts->recordTransaction('main', 'expense', 8360, 'Early expense', paymentMethod: 'Cash', fundingSource: 'main');
+
+    // While cashier is open, today's 18,200 drawer cash is reserved for Cashier and outside-cashier Main is 2,263.
+    $openBalances = app(OutgoingFundingService::class)->balances($today);
+    expect($openBalances['main'])->toBe(2263.0);
+
+    $summary = $this->service->summary($today);
+    $this->service->close($session, [
+        'owner_withdrawal' => 0,
+        'closing_balance' => 5000,
+        'separate_cash_balance' => 1,
+        'account_additions' => ['main' => 18200, 'spare_parts' => 0],
+        'balances' => ['bank' => 0],
+        'balance_version' => $this->service->fingerprint($summary),
+    ]);
+
+    // Once closed, Cashier funds are unavailable separately and Expenses see the full 20,463.00 Main balance.
+    $closedBalances = app(OutgoingFundingService::class)->balances($today);
+    expect($closedBalances['main'])->toBe(20463.0)
+        ->and($closedBalances['main_cashier'])->toBe(0.0);
+
+    $this->getJson(route('funding.options', ['date' => $today]))
+        ->assertOk()
+        ->assertJsonFragment(['value' => 'main', 'balance' => 20463]);
+
+    $expense = Expense::create([
+        'number' => 'EXP-AFTER-CLOSE', 'expense_date' => today(), 'category' => 'Workshop',
+        'description' => 'After-close payout', 'account_id' => Account::systemAccount('main')->id,
+        'amount' => 15000, 'payment_method' => 'Cash', 'created_by' => auth()->id(),
+    ]);
+    app(OutgoingFundingService::class)->post([['source' => 'main', 'amount' => 15000]], 15000, 'After-close payout', $expense, 'Cash', $today, 'Workshop');
+
+    expect(Account::systemAccount('main')->balance)->toBe(5463.0);
+});

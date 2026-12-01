@@ -93,11 +93,13 @@ class OutgoingFundingService
                 continue;
             }
             $today = $entries->filter(fn ($entry) => $entry->transaction_date->betweenIncluded($start, $end));
-            $cashierBalance = round($this->cashierAmount($today, $type) - ($context['snapshot']['cashier'][$type] ?? 0), 2);
+            $cashierBalance = $session?->status === 'open'
+                ? round($this->cashierAmount($today, $type) - ($context['snapshot']['cashier'][$type] ?? 0), 2)
+                : 0.0;
             $ledgerBalance = round((float) $account->opening_balance + $entries->sum('credit') - $entries->sum('debit'), 2);
-            // Use the full current account total, including capital, transfers and corrections.
-            // Reserve the current cycle's cash for its separate Cashier source. A negative
-            // cashier position must not increase the amount available from the account.
+            // Reserve the current cycle's drawer cash only while the date's cashier is open.
+            // Once the cashier is closed (or not open), cashier drawer choices are disabled
+            // and the reconciled full account balance is available on the account.
             $result[$type] = round($ledgerBalance - max(0, $cashierBalance), 2);
             $result[$type.'_cashier'] = min($cashierBalance, $ledgerBalance);
         }
