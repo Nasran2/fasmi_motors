@@ -604,3 +604,76 @@ it('exposes the full reconciled main account balance on expenses after closing t
 
     expect(Account::systemAccount('main')->balance)->toBe(5463.0);
 });
+
+it('keeps separate carried cash and excludes negative legacy washing from main on the next day before opening cashier', function () {
+    $yesterday = today()->subDay()->toDateString();
+    Account::systemAccount('main')->update(['opening_balance' => 20463]);
+    Account::systemAccount('spare_parts')->update(['opening_balance' => 1041626.35]);
+    Account::systemAccount('bank')->update(['opening_balance' => 147735.51]);
+    Account::systemAccount('washing')->update(['opening_balance' => -1000]);
+
+    // Historical cash transactions that must NOT appear as Rs. 4M+ drawer opening on next morning.
+    $this->accounts->recordTransaction('main', 'income', 500000, 'Historical service cash', paymentMethod: 'Cash', transactionDate: today()->subDays(5));
+    $this->accounts->recordTransaction('main', 'expense', 500000, 'Historical offset', paymentMethod: 'Cash', transactionDate: today()->subDays(5), fundingSource: 'main');
+
+    $session = CashierSession::create([
+        'session_date' => $yesterday, 'status' => 'closed',
+        'opening_balance' => 10623, 'drawer_opening_balance' => 10840, 'drawer_closing_balance' => 10840,
+        'account_opening_balances' => ['main' => 20463, 'spare_parts' => 1041626.35, 'bank' => 147735.51, 'washing' => 0],
+        'opened_at' => today()->subDay()->setTime(8, 0), 'closed_at' => today()->subDay()->setTime(17, 30),
+        'opened_by' => auth()->id(), 'closed_by' => auth()->id(),
+    ]);
+    $session->events()->create([
+        'action' => 'opened', 'cash_amount' => 10840,
+        'details' => ['separate_cash_balance' => true, 'opening_context' => ['version' => 1, 'cash' => 10840, 'accounts' => ['main' => 20463, 'spare_parts' => 1041626.35, 'bank' => 147735.51, 'washing' => 0], 'snapshot' => ['cashier' => ['main' => 0, 'spare_parts' => 0]]]],
+        'created_by' => auth()->id(),
+    ]);
+    $session->events()->create(['action' => 'closed', 'cash_amount' => 10840, 'created_by' => auth()->id()]);
+
+    // Before today's cashier is opened ($session === null), /cashier still stays in separate-cash mode
+    // showing Rs. 10,840.00 carried drawer cash and Rs. 20,463.00 Main balance (not Rs. 500k+ cash in hand).
+    $todaySummary = $this->service->summary(today()->toDateString());
+    expect($todaySummary['separate_cash_balance'])->toBeTrue()
+        ->and($todaySummary['cash_opening'])->toBe(10840.0)
+        ->and($todaySummary['cash_in_hand'])->toBe(10840.0)
+        ->and($todaySummary['display_accounts']['main']['closing'])->toBe(20463.0);
+
+    $this->get(route('cashier.index'))
+        ->assertOk()
+        ->assertSeeText('Account balances · separate from cashier cash')
+        ->assertDontSeeText('Cash in hand by account')
+        ->assertSeeText('Rs. 10,840.00')
+        ->assertSeeText('20,463.00');
+
+    // Open Cashier popup settles the negative -1,000 washing deficit into Main (20,463 - 1,000 = 19,463).
+    $this->get(route('cashier.opening-popup'))
+        ->assertOk()
+        ->assertViewHas('suggestedOpening', 10840.0)
+        ->assertViewHas('openingBalances', fn ($balances) => $balances['main'] === 19463.0 && $balances['washing'] === 0.0);
+
+    // Confirming Open Cashier actually transfers Rs. 1,000 from Main -> Washing so both ledger and cashier match 19,463.00 / 0.00 permanently.
+    $this->postJson(route('cashier.open'), [
+        'opening_balance' => 10840,
+        'opening_balances' => ['main' => 19463, 'spare_parts' => 1041626.35, 'bank' => 147735.51, 'washing' => 0],
+        'separate_cash_balance' => 1,
+        'balance_version' => $this->service->fingerprint($todaySummary),
+    ])->assertOk();
+
+    expect(Account::systemAccount('main')->balance)->toBe(19463.0)
+        ->and(Account::systemAccount('washing')->balance)->toBe(0.0);
+
+    // Closing later on the same day must NOT subtract -1,000 a second time.
+    $openSummary = $this->service->summary(today()->toDateString());
+    $this->service->close(CashierSession::active(), [
+        'owner_withdrawal' => 0,
+        'closing_balance' => 10840,
+        'separate_cash_balance' => 1,
+        'account_additions' => ['main' => 0, 'spare_parts' => 0],
+        'balances' => ['bank' => 147735.51],
+        'balance_version' => $this->service->fingerprint($openSummary),
+    ]);
+
+    expect(Account::systemAccount('main')->balance)->toBe(19463.0)
+        ->and(Account::systemAccount('washing')->balance)->toBe(0.0)
+        ->and(app(OutgoingFundingService::class)->balances(today()->toDateString())['main'])->toBe(19463.0);
+});

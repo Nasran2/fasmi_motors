@@ -86,10 +86,13 @@ class CashierService
         $washingReceived = $collections->sum(fn ($receipt) => (int) round(($receipt['components']['washing'] ?? 0) * 100)) / 100;
         $cashAccounts = app(CashPositionService::class)->accounts($date, $session, $collections);
 
-        $independent = $session?->drawer_opening_balance !== null;
+        $independent = $session
+            ? $session->drawer_opening_balance !== null
+            : CashierSession::whereDate('session_date', '<', $date)->whereNotNull('drawer_opening_balance')->exists();
         $cashMovements = $independent ? app(CashPositionService::class)->accounts($date, null, $collections, true) : $cashAccounts;
-        $cashOpening = $independent ? (float) $session->drawer_opening_balance : round(collect($cashAccounts)->sum('opening'), 2);
-        $cashClosing = $independent ? round($cashOpening + collect($cashMovements)->sum('closing') + (float) $session->drawer_adjustment, 2) : round(collect($cashAccounts)->sum('closing'), 2);
+        $carriedOpening = $independent && ! $session ? app(DrawerCashierService::class)->carriedOpening($date, true) : null;
+        $cashOpening = $independent ? (float) ($session?->drawer_opening_balance ?? $carriedOpening ?? 0) : round(collect($cashAccounts)->sum('opening'), 2);
+        $cashClosing = $independent ? round($cashOpening + collect($cashMovements)->sum('closing') + (float) ($session?->drawer_adjustment ?? 0), 2) : round(collect($cashAccounts)->sum('closing'), 2);
         $funding = app(OutgoingFundingService::class);
         $openingContext = app(DrawerCashierService::class)->cycleContext($session);
         $cashierFunds = [
@@ -101,12 +104,17 @@ class CashierService
             $cashierFunds[$type] = round($cashierFunds[$type] - ($openingContext['snapshot']['cashier'][$type] ?? 0), 2);
         }
         $cashierFunds['total'] = array_sum(array_map(fn ($amount) => (int) round($amount * 100), $cashierFunds)) / 100;
+        $washingSweepRows = $transactions->where('account_id', Account::systemAccount('washing')->id)
+            ->where('category', 'cashier_washing_sweep');
+        $washingSweptToday = round((float) $washingSweepRows->sum('credit') - (float) $washingSweepRows->sum('debit'), 2);
+        $remainingWashing = round((float) $accounts['washing']['closing'] + $washingSweptToday, 2);
+        $remainingCashWashing = round((float) $cashAccounts['washing']['closing'] + round((float) $washingSweepRows->where('payment_method', 'Cash')->sum('credit') - (float) $washingSweepRows->where('payment_method', 'Cash')->sum('debit'), 2), 2);
         $allocationAccounts = [];
         foreach (['main', 'spare_parts'] as $type) {
             $accountTransactions = $transactions->where('account_id', Account::systemAccount($type)->id);
             $priorAllocationRows = $accountTransactions->where('category', 'cashier_daily_allocation');
             $priorAllocation = round($priorAllocationRows->sum('credit') - $priorAllocationRows->sum('debit') - ($openingContext['snapshot']['daily_allocation'][$type] ?? 0), 2);
-            $washingToMain = $type === 'main' ? $accounts['washing']['closing'] : 0;
+            $washingToMain = $type === 'main' ? $remainingWashing : 0.0;
             $typeRows = $accountTransactions
                 ->whereNotIn('category', ['cashier_opening', 'cashier_account_opening', 'cashier_washing_sweep']);
             $grossDebits = (float) $typeRows->where('debit', '>', 0)->sum('debit');
@@ -125,7 +133,8 @@ class CashierService
             $shownDeduction = max(0.0, $bankConversionDeduction);
             $openingCash = ($type === 'spare_parts' && $session?->status !== 'closed') ? round((float) ($cashierFunds['opening'] ?? 0), 2) : 0.0;
             $openingBalance = round((float) ($openingContext['accounts'][$type] ?? $accounts[$type]['opening']), 2);
-            $base = round($accounts[$type]['closing'] + $washingToMain - $cashierFunds[$type] - $priorAllocation, 2);
+            $ledgerClosing = $type === 'main' ? round($accounts[$type]['closing'] - $washingSweptToday, 2) : $accounts[$type]['closing'];
+            $base = round($ledgerClosing + $washingToMain - $cashierFunds[$type] - $priorAllocation, 2);
             $otherMovements = round($base - $openingBalance + $cycleExpenses - $nonCashIncome - $bankConvertedCash + $bankConvertedDrawerCash + $shownDeduction, 2);
             $allocationAccounts[$type] = [
                 'opening' => $openingBalance,
@@ -147,6 +156,7 @@ class CashierService
 
         return [
             'separate_cash_balance' => $independent, 'drawer_adjustment' => (float) ($session?->drawer_adjustment ?? 0),
+            'washing_swept_today' => $washingSweptToday, 'remaining_washing' => $remainingWashing, 'remaining_cash_washing' => $remainingCashWashing,
             'accounts' => $accounts, 'transactions' => $transactions, 'cash_accounts' => $cashAccounts, 'collections' => $collections,
             'display_accounts' => $displayAccounts, 'washing_received' => $washingReceived, 'bank_to_main_cash' => $allocationAccounts['main']['bank_converted_cash'] ?? 0.0,
             'opening_context' => $openingContext, 'account_opening_balances' => $session?->account_opening_balances,
@@ -527,11 +537,12 @@ class CashierService
             if (! $fundedWithdrawal && $withdrawal > 0 && ($expected['spare_parts'] < 0 || ($independent ? $summary['cash_in_hand'] - $withdrawal : array_sum($expected)) < 0)) {
                 throw ValidationException::withMessages(['owner_withdrawal' => 'The withdrawal exceeds the Spare Parts cash in hand.']);
             }
-            $washingTransfer = round($summary['accounts']['washing']['closing'], 2);
-            $washingCashTransfer = round($summary['cash_accounts']['washing']['closing'], 2);
-            // Settle the full Washing ledger, while legacy drawer counts include
-            // only the cash leg. Non-cash settlement must not change drawer cash.
-            $expected['main'] = round($expected['main'] + ($independent ? $washingTransfer : $washingCashTransfer), 2);
+            $washingTransfer = round((float) ($summary['remaining_washing'] ?? $summary['accounts']['washing']['closing']), 2);
+            $washingCashTransfer = round((float) ($summary['remaining_cash_washing'] ?? $summary['cash_accounts']['washing']['closing']), 2);
+            // Exclude any same-day sweep already posted (e.g. at opening) since accounts['main']['closing']
+            // filters out cashier_washing_sweep rows from today.
+            $sweptMainDelta = (float) ($summary['washing_swept_today'] ?? 0);
+            $expected['main'] = round($expected['main'] - $sweptMainDelta + ($independent ? $washingTransfer : $washingCashTransfer), 2);
             $expected['washing'] = 0.0;
             $bankExpected = round($summary['accounts']['bank']['closing'] - $withdrawalAccounts['bank'], 2);
             $bankActual = round((float) ($values['balances']['bank'] ?? $bankExpected), 2);
@@ -618,7 +629,12 @@ class CashierService
                 $sweepChange = match ($type) {
                     'main' => $washingTransfer, 'washing' => -$washingTransfer, default => 0
                 };
-                $logicalExpected = $account['closing'] - ($withdrawalAccounts[$type] ?? 0) + $sweepChange;
+                $alreadySweptAccount = match ($type) {
+                    'main' => -(float) ($summary['washing_swept_today'] ?? 0),
+                    'washing' => (float) ($summary['washing_swept_today'] ?? 0),
+                    default => 0.0,
+                };
+                $logicalExpected = $account['closing'] + $alreadySweptAccount - ($withdrawalAccounts[$type] ?? 0) + $sweepChange;
                 $accountDifference = $type === 'bank' ? $bankDifference : ($differences[$type] ?? 0);
                 $operational[$type] = round($logicalExpected + $accountDifference, 2);
                 $closingData[$type.'_opening_balance'] = $account['opening'];

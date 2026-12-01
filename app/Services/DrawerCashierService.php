@@ -60,9 +60,10 @@ class DrawerCashierService
         $cash = $session ? $summary['cash_in_hand'] : round(($this->carriedOpening($date, true) ?? 0)
             + $summary['cashier_funds']['main'] + $summary['cashier_funds']['spare_parts'], 2);
         $accounts = $this->accountDefaults($summary, true);
-        $washingSettlement = $accounts['washing'];
-        $accounts['main'] = round($accounts['main'] + $washingSettlement, 2);
+        $remainingWashing = round((float) $accounts['washing'] + (float) ($summary['washing_swept_today'] ?? 0), 2);
+        $accounts['main'] = round($accounts['main'] - (float) ($summary['washing_swept_today'] ?? 0) + $remainingWashing, 2);
         $accounts['washing'] = 0.0;
+        $washingSettlement = $remainingWashing;
 
         // Operational accounts use their current full ledger totals. The physical
         // cashier opening is entered independently and never reduces these totals.
