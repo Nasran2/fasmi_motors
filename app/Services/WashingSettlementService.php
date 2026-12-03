@@ -17,8 +17,8 @@ class WashingSettlementService
             return;
         }
 
-        // Migrations have no authenticated user; retain the cashier's audit identity.
-        $createdBy = auth()->id() ?? $session->closed_by ?? $session->opened_by;
+        // Migrations have no authenticated user; retain the cashier's audit identity or fall back to an existing user.
+        $createdBy = auth()->id() ?? $session->closed_by ?? $session->opened_by ?? \App\Models\User::query()->value('id');
 
         if ($balance < -0.001) {
             $deficit = round(abs($balance), 2);

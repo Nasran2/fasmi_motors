@@ -56,6 +56,13 @@ test('product quick-add endpoints return new master records for modal selection'
         ->and($brand['id'])->not->toBeNull()
         ->and($unit['id'])->not->toBeNull()
         ->and($supplier['id'])->not->toBeNull();
+
+    $this->actingAs($user)->get(route('products.create'))
+        ->assertOk()
+        ->assertSee('flex-nowrap items-center gap-2', false)
+        ->assertSee('aria-label="Add new brand"', false)
+        ->assertSee('aria-label="Add new unit"', false)
+        ->assertSee('aria-label="Add new supplier"', false);
 });
 
 test('products can be imported from the supplied spreadsheet column format', function () {

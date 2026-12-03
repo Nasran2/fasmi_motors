@@ -58,7 +58,7 @@ test('quotation and bill have printable previews and downloadable PDFs', functio
         $this->get(route('invoices.public', $invoice->public_token))->assertOk()
             ->assertSeeText('Premium Brake Pad')->assertSeeText('Customer-facing note')
             ->assertDontSeeText('Staff-only note')->assertSeeText('Download PDF')
-            ->assertSeeText('Yamaha Authorized Partner');
+            ->assertSeeText('Yamaha Authorized Dealer');
 
         foreach (['a4' => [595.28, 841.89], 'a5' => [419.53, 595.28]] as $format => [$width, $height]) {
             $this->get(route('invoices.public', ['token' => $invoice->public_token, 'format' => $format]))
@@ -192,7 +192,7 @@ test('invoice settings control quotation and bill wording and show the developer
         $response = $this->get(route('invoices.public', $invoice->public_token))->assertOk()
             ->assertSeeText('Our terms')->assertSeeText('Terms apply to both documents.')
             ->assertSeeText('Thank you for your visit.')
-            ->assertSeeText('Software developed by Twinsofte.com');
+            ->assertSeeText('Software developed by Twinsofte.com')->assertSeeText('076 247 2822');
         if ($type === 'Quotation') {
             $response->assertSeeText('Quote details')->assertSeeText('Prices shown are estimates.')
                 ->assertSeeText('Quote default note')->assertDontSeeText('Bill details');
@@ -255,3 +255,46 @@ test('thermal PDFs fit short and long receipts on an 80 mm roll', function () {
     }
     expect($heights[0])->toBeLessThan(200)->and($heights[1])->toBeGreaterThan(297);
 });
+
+test('bills show only entered intake mileage in previews and PDF templates', function ($current, $next) {
+    $user = User::factory()->create();
+    $this->actingAs($user)->withOpenCashier();
+    $customer = Customer::create(['name' => 'Mileage Customer', 'phone' => '0776000020']);
+    $bike = $customer->bikes()->create(['number' => 'KM-BILL-100', 'model' => 'Yamaha FZ', 'last_mileage' => 99999]);
+    $intake = $bike->intakes()->create([
+        'intake_number' => 'IN-KM-BILL', 'complaint' => 'Service', 'created_by' => $user->id,
+        'current_mileage' => $current, 'next_service_km' => $next,
+    ]);
+    $job = JobCard::create(['number' => 'JOB-KM-BILL', 'bike_intake_id' => $intake->id, 'status' => 'Completed', 'priority' => 'Normal', 'created_by' => $user->id]);
+    $invoice = Invoice::create([
+        'number' => 'INV-KM-BILL', 'invoice_type' => 'Job Card Bill', 'job_card_id' => $job->id,
+        'customer_id' => $customer->id, 'service_amount' => 100, 'subtotal' => 100, 'total' => 100,
+        'due_amount' => 100, 'public_token' => 'mileage-document-token', 'created_by' => $user->id,
+    ]);
+    foreach (['a4', 'a5', '80mm'] as $format) {
+        $response = $this->get(route('invoices.public', ['token' => $invoice->public_token, 'format' => $format]))->assertOk()
+            ->assertSeeText('076 247 2822')->assertDontSeeText('Yamaha Authorized Partner')->assertDontSeeText('99,999 km');
+        $html = view($format === '80mm' ? 'invoices.thermal' : 'invoices.public', InvoiceDocument::data($invoice, pdfMode: true))->render();
+        foreach (['Current KM' => $current, 'Next KM' => $next] as $label => $value) {
+            if ($value === null) {
+                $response->assertDontSeeText($label.':');
+                expect($html)->not->toContain($label.':');
+            } else {
+                $text = $label.': '.number_format($value).' km';
+                $response->assertSeeText($text);
+                expect($html)->toContain($text);
+            }
+        }
+        if ($format !== '80mm') {
+            $response->assertSeeText('Yamaha Authorized Dealer');
+            expect($html)->toContain('Yamaha Authorized Dealer');
+        }
+        expect($html)->toContain('076 247 2822');
+    }
+})->with([
+    'both values' => [24500, 27000],
+    'current only' => [24500, null],
+    'next only' => [null, 27000],
+    'neither entered' => [null, null],
+    'zero current mileage' => [0, 2500],
+]);

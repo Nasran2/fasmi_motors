@@ -118,7 +118,7 @@
                     vertical-align: top;
                 }
                 @bottom-right {
-                    content: {!! $printContent($business['business_phone'] ?? '') !!} "\A" "Software developed by Twinsofte.com";
+                    content: {!! $printContent($business['business_phone'] ?? '') !!} "\A" "Software developed by Twinsofte.com · 076 247 2822";
                     border-top: 1px solid #dce3eb;
                     padding-top: 3mm;
                     color: #94a3b8;
@@ -241,7 +241,7 @@
         <td class="brand-cell">
             @if($logo)<img class="brand-logo" src="{{ $logo }}" alt="">@endif
             <div class="brand-name">{{ $business['business_name'] ?? 'Fasmir Motors' }}</div>
-            @if(($invoice->shop_type ?? 'workshop') === 'workshop' && $format !== '80mm')<div class="brand-partner">Yamaha Authorized Partner</div>@endif
+            @if(($invoice->shop_type ?? 'workshop') === 'workshop' && $format !== '80mm')<div class="brand-partner">Yamaha Authorized Dealer</div>@endif
             @if($business['business_subtitle'] ?? 'Bike Repair Center')<div class="brand-subtitle">{{ $business['business_subtitle'] ?? 'Bike Repair Center' }}</div>@endif
         </td>
         <td class="document-cell">
@@ -274,6 +274,7 @@
             @if($invoice->jobCard?->number)<div class="detail-line muted">Job {{ $invoice->jobCard->number }}</div>@elseif($invoice->store?->name)<div class="detail-line muted">{{ $invoice->store->name }}</div>@endif
             @if(($business['show_bike_invoice'] ?? '1') !== '0' && $documentBike)<div class="detail-line muted">{{ collect([$documentBike->brand, $documentBike->model, $documentBike->color])->filter()->implode(' · ') }}</div>@endif
             @if(($business['show_technician_invoice'] ?? '1') !== '0' && $invoice->jobCard?->technician?->name)<div class="detail-line muted">Technician: {{ $invoice->jobCard->technician->name }}</div>@endif
+            @include('invoices.partials.mileage', ['mileageClass' => 'detail-line muted'])
         </td>
     </tr></table>
     <table class="items">
