@@ -6,16 +6,16 @@
         <input type="checkbox" x-model="includePreviousBalance" class="mt-0.5 size-4 accent-red-600" @checked(old('show_previous_balance_on_bill', $job->show_previous_balance_on_bill))>
         <span>Include outstanding balances on bill</span>
     </label>
-    <p class="mt-2 text-xs text-slate-500">All this customer's bills, across every bike. Select which bills to include in this bill's balance. Save with {{ $isLocked ? 'Update Status' : 'Update job' }}{{ $isLocked || $job->invoice ? '.' : ' or Generate invoice.' }}</p>
+    <p class="mt-2 text-xs text-slate-500">Outstanding customer bills, across every bike. Select which bills to include in this bill's balance. Save with {{ $isLocked ? 'Update Status' : 'Update job' }}{{ $isLocked || $job->invoice ? '.' : ' or Generate invoice.' }}</p>
     <p class="mt-2 text-sm font-bold">Customer total due: <span class="text-red-600">Rs. {{ number_format($paymentSummary['due'], 2) }}</span></p>
     <div class="mt-3 space-y-3 border-t border-slate-200 pt-3 text-xs">
-        @if($job->invoice)
+        @if($job->invoice && $job->invoice->due_amount > 0)
         <div class="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3">
             <div class="min-w-0"><b>{{ $job->number }} · Current bill</b><span class="block text-slate-500">{{ $job->invoice->number }}</span><span class="block font-semibold">Bike: {{ $job->bike?->number ?: '—' }}</span><span class="block text-slate-500">{{ $job->invoice->bill_date->format('d M Y') }} · {{ $job->invoice->status }}</span></div>
             <div class="text-right"><b class="block {{ $job->invoice->due_amount > 0 ? 'text-red-600' : 'text-emerald-600' }}">Rs. {{ number_format($job->invoice->due_amount, 2) }}</b><x-due-payment-button :invoice-id="$job->invoice->id" :due="$job->invoice->due_amount" :number="$job->invoice->number" :paid="$job->invoice->paid_amount" :hold="$job->invoice->hold_amount" class="mt-1"/></div>
         </div>
         @endif
-        @foreach($previousBalances as $balance)
+        @forelse($previousBalances->where('amount', '>', 0) as $balance)
         <div class="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3">
             <label class="flex min-w-0 flex-1 items-start gap-2">
                 <input type="checkbox" class="mt-1 size-4 shrink-0 accent-red-600" :checked="!excludedBalanceIds.includes('{{ $balance['invoice_id'] }}')" :disabled="!includePreviousBalance" @change="toggleBalance('{{ $balance['invoice_id'] }}', $event.target.checked)" aria-label="Include {{ $balance['invoice_number'] }} on this bill">
@@ -23,7 +23,8 @@
             </label>
             <div class="text-right"><span class="block font-bold {{ $balance['amount'] > 0 ? 'text-red-600' : 'text-emerald-600' }}">Rs. {{ number_format($balance['amount'],2) }}</span><x-due-payment-button :invoice-id="$balance['invoice_id']" :due="$balance['amount']" :number="$balance['invoice_number']" :paid="$balance['paid']" :hold="$balance['hold']" class="mt-1"/></div>
         </div>
-        @endforeach
-        @if($previousBalances->isEmpty())<p class="text-slate-500">No other customer bills.</p>@endif
+        @empty
+        <p class="text-slate-500">{{ $job->invoice && $job->invoice->due_amount > 0 ? 'No other outstanding customer bills.' : 'No outstanding customer bills.' }}</p>
+        @endforelse
     </div>
 </div>
