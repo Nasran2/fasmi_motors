@@ -531,7 +531,7 @@ class SalesBillingController extends Controller
             throw ValidationException::withMessages(['payments' => 'Enter a payment amount.']);
         }
         DB::transaction(function () use ($data, $rows, $settlement) {
-            $invoices = Invoice::where('customer_id', $data['customer_id'])->where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->when($data['invoice_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->orderBy('due_date')->lockForUpdate()->get();
+            $invoices = Invoice::where('customer_id', $data['customer_id'])->where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->when($data['invoice_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->orderByRaw('COALESCE(invoices.bill_date, invoices.created_at)')->orderBy('id')->lockForUpdate()->get();
             if ($settlement->total($rows) > (float) $invoices->sum('due_amount')) {
                 throw ValidationException::withMessages(['amount' => 'Payment cannot exceed the selected customer due.']);
             }

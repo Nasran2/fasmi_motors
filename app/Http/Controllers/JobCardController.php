@@ -24,6 +24,7 @@ use App\Services\StaffBikeRepairService;
 use App\Services\WashingCommissionService;
 use App\Services\WorkshopService;
 use App\Support\JobPaymentSummary;
+use App\Support\CustomerBillSelection;
 use App\Support\PreviousCustomerBalance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -134,7 +135,7 @@ class JobCardController extends Controller
 
         $job->load('intake.bike.customer', 'technician', 'parts.product.stocks', 'parts.expense.account', 'services', 'invoice.payments', 'cancelledInvoice');
         $advances = JobAdvance::with('account', 'cheque')->where('job_card_id', $job->id)->whereNull('payment_id')->orderBy('id')->get();
-        $previousBalances = PreviousCustomerBalance::forJob($job);
+        $previousBalances = PreviousCustomerBalance::forJob($job, includeSettled: true);
         $oldDue = PreviousCustomerBalance::total($previousBalances);
         $relatedInvoiceIds = PreviousCustomerBalance::forJob($job, includeSettled: true)->pluck('invoice_id')->push($job->invoice?->id)->filter();
         $paymentInvoices = Invoice::with('payments.cheque', 'payments.account', 'payments.invoice', 'payments.salarySheet')->whereIn('id', $relatedInvoiceIds)->where('status', '!=', 'Cancelled')->get();
@@ -279,7 +280,7 @@ class JobCardController extends Controller
             }
             $changeReason = $v['change_reason'] ?? null;
             unset($v['change_reason']);
-            $job->update($v);
+            $job->update(array_merge($v, CustomerBillSelection::attributes($r, $job)));
 
             if ($old !== $job->status) {
                 DB::table('job_card_status_logs')->insert([
@@ -435,6 +436,14 @@ class JobCardController extends Controller
             'service_name' => 'sometimes|required|string|max:50',
             'other_income_name' => 'sometimes|required|string|max:50',
         ]);
+        $allocationData = $r->validate([
+            'bill_allocations' => 'sometimes|array|max:1000',
+            'bill_allocations.*' => 'nullable|numeric|min:0|decimal:0,2',
+        ]);
+        $allocations = $allocationData['bill_allocations'] ?? null;
+        if ($allocations !== null && array_diff(array_map('strval', array_keys($allocations)), array_merge(['current'], PreviousCustomerBalance::forJob($job)->pluck('invoice_id')->map(fn ($id) => (string) $id)->all()))) {
+            throw ValidationException::withMessages(['bill_allocations' => 'Choose payable bills belonging to this customer.']);
+        }
         $repair = $r->validate([
             'staff_repair_payment' => 'nullable|in:normal,salary',
             'repair_deduction_type' => 'nullable|required_if:staff_repair_payment,salary|in:Full deduction,Partial deduction,Monthly installment',
@@ -450,7 +459,7 @@ class JobCardController extends Controller
         $input = $r->all();
         $input['account_id'] ??= Account::systemAccount('main')->id;
         $rows = $settlement->rows($input);
-        $invoice = DB::transaction(function () use ($r, $job, $service, $settlement, $rows, $labels, $salaryRepair, $repair, $dates) {
+        $invoice = DB::transaction(function () use ($r, $job, $service, $settlement, $rows, $labels, $salaryRepair, $repair, $dates, $allocations) {
             if ($salaryRepair && $job->repair_staff) {
                 Technician::whereKey($job->repair_staff->id)->lockForUpdate()->firstOrFail();
             }
@@ -460,14 +469,12 @@ class JobCardController extends Controller
                 $job->created_at = Carbon::parse($dates['bill_date'])->setTimeFrom($job->created_at ?? now());
                 $job->save();
             }
-            if ($labels) {
-                $job->update($labels);
-            }
+            $job->update(array_merge($labels, CustomerBillSelection::attributes($r, $job)));
             if ($r->has('show_previous_balance_on_bill')) {
                 $job->update(['show_previous_balance_on_bill' => $r->boolean('show_previous_balance_on_bill')]);
             }
 
-            $invoice = $service->invoice($job, $settlement->total($rows), count($rows) > 1 ? 'Mixed' : ($rows[0]['method'] ?? 'Credit/Due'), null, $rows, $r->parts_technician_id, ! $salaryRepair && $r->boolean('include_previous_balance', true), $dates['paid_at'] ?? null);
+            $invoice = $service->invoice($job, $settlement->total($rows), count($rows) > 1 ? 'Mixed' : ($rows[0]['method'] ?? 'Credit/Due'), null, $rows, $r->parts_technician_id, ! $salaryRepair && $r->boolean('include_previous_balance', true), $dates['paid_at'] ?? null, $allocations);
             if ($salaryRepair) {
                 app(StaffBikeRepairService::class)->createPlan($job, [
                     'deduction_type' => $repair['repair_deduction_type'],

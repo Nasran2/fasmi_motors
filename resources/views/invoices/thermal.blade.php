@@ -17,6 +17,10 @@ h1 { margin:0; font-size:18px; line-height:1.2; } h2 { margin:8px 0 2px; font-si
 p { margin:3px 0; } .center { text-align:center; } .small { font-size:10px; }
 .rule { margin:6px 0; border:0; border-top:1px dashed #000; }
 table { width:100%; border-collapse:collapse; table-layout:fixed; } th,td { padding:2px 0; vertical-align:top; } .right { text-align:right; white-space:nowrap; } .items th { border-bottom:1px solid #000; font-size:10px; } .item-name td { padding:4px 0 0; font-weight:bold; } .item-values td { padding:0 0 2px; } .items tbody { page-break-inside:avoid; } .total td { border-top:1px dashed #000; border-bottom:1px dashed #000; padding:4px 0; font-size:14px; font-weight:bold; } tr { page-break-inside:avoid; }
+.mileage-highlight { margin: 10px 0; border: 2px solid #000; padding: 6px; page-break-inside: avoid; }
+.mileage-highlight td { width: 50%; padding: 2px; }
+.mileage-label { display: block; font-size: 10px; font-weight: bold; }
+.mileage-value { display: block; margin-top: 3px; font-size: 14px; font-weight: bold; }
 @media print { body { background:#fff; } .toolbar { display:none; } .receipt { width:72mm; padding:0 2mm; margin:0; } }
 body.pdf { background:#fff; } .pdf .receipt { width:72mm; padding:0 2mm; margin:0; }
 </style></head><body class="{{ $pdfMode ? 'pdf' : '' }}">
@@ -24,12 +28,11 @@ body.pdf { background:#fff; } .pdf .receipt { width:72mm; padding:0 2mm; margin:
 <main class="receipt"><header class="center">@if($logo)<img src="{{ $logo }}" alt="" style="max-width:45mm;max-height:16mm;margin-bottom:5px">@endif<h1>{{ $business['business_name'] ?? 'Fasmir Motors' }}</h1><p class="small">{{ $business['business_subtitle'] ?? 'Bike Repair Center' }}</p>@if($business['business_address']??null)<p class="small">{{ $business['business_address'] }}</p>@endif @if($business['business_phone']??null)<p>{{ $business['business_phone'] }}</p>@endif<h2>{{ $invoice->status === 'Cancelled' ? 'CANCELLED ' : '' }}{{ $isQuotation ? 'QUOTATION' : ($invoice->invoice_type === 'Job Card Bill' ? 'SERVICE RECEIPT' : 'SALES RECEIPT') }}</h2><b>{{ $invoice->number }}</b><p class="small">{{ $invoice->bill_date->format('d M Y, h:i A') }}</p>@if($invoice->status === 'Cancelled')<div style="border: 2px dashed #000; padding: 4px; margin: 6px 0; font-weight: bold; font-size: 13px;">*** CANCELLED ***@if($invoice->cancelled_at)<div class="small">{{ $invoice->cancelled_at->format('d M Y') }}</div>@endif @if($invoice->cancel_reason)<div class="small">{{ $invoice->cancel_reason }}</div>@endif</div>@endif</header><hr class="rule">
 <p>Customer: <b>{{ $invoice->customer?->name ?: 'Walk-in Customer' }}</b></p>@if($invoice->customer?->phone)<p class="small">{{ $invoice->customer->phone }}</p>@endif @if($invoice->store)<p class="small">Store: {{ $invoice->store->name }}</p>@endif
 @if($invoice->jobCard)<p class="small">Job: {{ $invoice->jobCard->number }}</p>@endif @if($invoiceBike)<p class="small">Bike: {{ ($invoiceBike)->number }}</p>@endif
-@include('invoices.partials.mileage', ['mileageClass' => 'small'])
 <table class="items"><colgroup><col style="width:20%"><col style="width:35%"><col style="width:45%"></colgroup><thead><tr><th>Qty</th><th class="right">Rate</th><th class="right">Amount</th></tr></thead>@foreach($lines as $line)<tbody><tr class="item-name"><td colspan="3">{{ $line['name'] }}@if(($line['line_discount'] ?? 0) > 0)<div class="small">Line discount: Rs. {{ number_format($line['line_discount'], 2) }}</div>@endif</td></tr><tr class="item-values"><td>{{ number_format($line['qty'],$line['qty']==floor($line['qty'])?0:2) }}</td><td class="right">{{ number_format($line['rate'],2) }}</td><td class="right">{{ number_format($line['total'],2) }}</td></tr></tbody>@endforeach</table><hr class="rule">
 @if($showPreviousBalance && $previousBalances->isNotEmpty())
-<p><b>Previous unpaid bills</b></p>
+<p><b>Customer bills</b></p>
 @foreach($previousBalances as $balance)
-<p class="small">{{ $balance['reference'] }}</p>
+<p class="small"><b>{{ $balance['reference'] }}</b><br>Bike: {{ $balance['bike_number'] }} · {{ $balance['status'] }}</p>
 <table><tr><td class="small">{{ $balance['date'] }}</td><td class="right">{{ number_format($balance['amount'],2) }}</td></tr></table>
 @endforeach
 <hr class="rule">
@@ -39,9 +42,11 @@ body.pdf { background:#fff; } .pdf .receipt { width:72mm; padding:0 2mm; margin:
 <tr><td>{{ $previousBalanceLabel }}</td><td class="right">{{ number_format($previousBalance,2) }}</td></tr>
 <tr class="total"><td>Grand Total (LKR)</td><td class="right">{{ number_format($grandTotal,2) }}</td></tr>
 @endif
-@unless($isQuotation)<tr><td>Paid</td><td class="right">{{ number_format($summaryPaid,2) }}</td></tr>@if($summaryChange>0)<tr><td>Amount received</td><td class="right">{{ number_format($summaryReceived,2) }}</td></tr><tr><td>Change to return</td><td class="right">{{ number_format($summaryChange,2) }}</td></tr>@endif@if($summaryHold>0)<tr><td>Cheque Hold</td><td class="right">{{ number_format($summaryHold,2) }}</td></tr>@endif@if($showDueAmounts)<tr><td>{{ $showPreviousBalance ? 'Balance due (this bill)' : 'Balance Due' }}</td><td class="right">{{ number_format($invoice->due_amount,2) }}</td></tr>@endif@if($showPreviousBalance && $showTotalBalanceDue)<tr class="total"><td>Total balance due</td><td class="right">{{ number_format($totalBalanceDue,2) }}</td></tr>@endif
+@unless($isQuotation)<tr><td>Paid</td><td class="right">{{ number_format($summaryPaid,2) }}</td></tr>@if($summaryChange>0 || $excludedPaymentAllocation>0)<tr><td>Amount received</td><td class="right">{{ number_format($summaryReceived,2) }}</td></tr><tr><td>Change to return</td><td class="right">{{ number_format($summaryChange,2) }}</td></tr>@endif@if($excludedPaymentAllocation>0)<tr><td>Allocated to bills not included</td><td class="right">{{ number_format($excludedPaymentAllocation,2) }}</td></tr>@endif@if($summaryHold>0)<tr><td>Cheque Hold</td><td class="right">{{ number_format($summaryHold,2) }}</td></tr>@endif@if($showDueAmounts)<tr><td>{{ $showPreviousBalance ? 'Balance due (this bill)' : 'Balance Due' }}</td><td class="right">{{ number_format($invoice->due_amount,2) }}</td></tr>@endif@if($showPreviousBalance && $showTotalBalanceDue)<tr class="total"><td>Total balance due</td><td class="right">{{ number_format($totalBalanceDue,2) }}</td></tr>@endif
 @endunless</table>
-@if($wording['customerNote'])<hr class="rule"><p class="small">{{ $wording['customerNote'] }}</p>@endif @if($wording['terms'])<hr class="rule"><p class="small">{!! nl2br(e($wording['terms'])) !!}</p>@endif<hr class="rule"><p class="center small">{{ $wording['footerNote'] }}</p><p class="center small">Software developed by Twinsofte.com<br>076 247 2822</p>
+@if($wording['customerNote'])<hr class="rule"><p class="small">{{ $wording['customerNote'] }}</p>@endif @if($wording['terms'])<hr class="rule"><p class="small">{!! nl2br(e($wording['terms'])) !!}</p>@endif
+@include('invoices.partials.mileage')
+<hr class="rule"><p class="center small">{{ $wording['footerNote'] }}</p><p class="center small">Software developed by Twinsofte.com<br>076 247 2822</p>
 </main>@unless($pdfMode)<script>
 function sizeReceipt() { const height = Math.max(80, Math.ceil(document.querySelector('.receipt').getBoundingClientRect().height * 25.4 / 96) + 12); let style = document.getElementById('receipt-page-size'); if (!style) { style=document.createElement('style'); style.id='receipt-page-size'; document.head.append(style); } style.textContent=`@page { size:80mm ${height}mm; margin:4mm; }`; }
 window.addEventListener('beforeprint',sizeReceipt);

@@ -3,7 +3,12 @@
   $advancePaid = (float) $advances->where('status', 'Completed')->sum('amount');
   $advanceHold = (float) $advances->where('status', 'Hold')->sum('amount');
   $advanceTotal = $advancePaid + $advanceHold;
-  $advanceOldApplied = old('include_previous_balance', true) ? min($oldDue, max(0, $advanceTotal - $job->total)) : 0;
+  $advanceOldApplied = old('include_previous_balance', true) ? min($oldDue, $advanceTotal) : 0;
+  $initialExcludedBalanceIds = array_values(array_intersect(array_map('strval', old('balance_selection_present') ? old('excluded_balance_invoice_ids', []) : ($job->excluded_balance_invoice_ids ?? [])), $previousBalances->pluck('invoice_id')->map(fn ($id) => (string) $id)->all()));
+  $balanceRows = $previousBalances->map(function ($balance) use ($paymentSummary) {
+      $applied = $paymentSummary['allocationsByInvoice']->get($balance['invoice_id'], ['paid' => 0, 'hold' => 0, 'received' => 0, 'change' => 0]);
+      return $balance + ['applied' => $applied];
+  })->values();
   $statusColors = [
       'Received'          => 'bg-slate-100 text-slate-700 border border-slate-200',
       'Assigned'          => 'bg-blue-100 text-blue-700 border border-blue-200',
@@ -118,7 +123,17 @@
 
 <div class="sm:col-span-2 flex flex-col sm:flex-row justify-between items-center gap-3 mt-2">@if($isLocked)<button type="button" onclick="openUnlockModal()" class="w-full sm:w-auto btn-primary bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs py-3 px-4 shadow-lg shadow-amber-100 transition-colors order-2 sm:order-1">🔓 Request Changes / Edit Job</button><button class="w-full sm:w-auto btn-primary bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs py-3 px-6 shadow-lg shadow-emerald-100 transition-colors order-1 sm:order-2">Update Status</button>@else<button class="btn-primary">Update job</button>@endif</div></form></div>
 <div class="space-y-4">
-    <div class="panel" x-data="{ includePreviousBalance: @js((bool) old('show_previous_balance_on_bill', $job->show_previous_balance_on_bill)), includePaymentBalance: @js((bool) old('include_previous_balance', true)), get advanceOnOld() { return this.includePaymentBalance ? Math.min({{ (float) $oldDue }}, Math.max(0, {{ $advanceTotal }} - this.jobTotal)) : 0; }, get advanceBalanceDue() { return Math.max(0, this.jobTotal - {{ $advanceTotal }}) + {{ (float) $oldDue }} - this.advanceOnOld; } }">
+    <div class="panel" x-data="{ includePreviousBalance: @js((bool) old('show_previous_balance_on_bill', $job->show_previous_balance_on_bill)), includePaymentBalance: @js((bool) old('include_previous_balance', true)), balanceRows: @js($balanceRows), excludedBalanceIds: @js($initialExcludedBalanceIds),
+            toggleBalance(id, checked) { this.excludedBalanceIds = checked ? this.excludedBalanceIds.filter(value => value !== id) : [...this.excludedBalanceIds, id]; },
+            get includedBalances() { return this.balanceRows.filter(bill => !this.excludedBalanceIds.includes(String(bill.invoice_id))); },
+            get selectedOtherDue() { return this.includedBalances.reduce((sum, bill) => sum + Number(bill.amount), 0); },
+            get selectedOtherValue() { return this.includedBalances.reduce((sum, bill) => sum + Number(bill.amount) + bill.applied.paid + bill.applied.hold, 0); },
+            get selectedPaid() { return {{ (float) $job->invoice?->paid_amount }} + this.includedBalances.reduce((sum, bill) => sum + bill.applied.paid, 0); },
+            get selectedHold() { return {{ (float) $job->invoice?->hold_amount }} + this.includedBalances.reduce((sum, bill) => sum + bill.applied.hold, 0); },
+            get selectedReceived() { return {{ $paymentSummary['received'] }}; },
+            get selectedChange() { return {{ $paymentSummary['change'] }}; },
+            get excludedApplied() { return this.balanceRows.filter(bill => this.excludedBalanceIds.includes(String(bill.invoice_id))).reduce((sum, bill) => sum + bill.applied.paid + bill.applied.hold, 0); },
+            get advanceOnOld() { return this.includePaymentBalance ? Math.min({{ (float) $oldDue }}, {{ $advanceTotal }}) : 0; }, get advanceBalanceDue() { return Math.max(0, this.jobTotal - ({{ $advanceTotal }} - this.advanceOnOld)) + {{ (float) $oldDue }} - this.advanceOnOld; } }">
         <h2 class="mb-4 font-bold">Bill summary</h2>
         <dl class="space-y-2 text-sm">
             <div class="flex justify-between"><dt>Parts</dt><dd>Rs. {{ number_format($job->parts_total,2) }}</dd></div>
@@ -128,12 +143,12 @@
             <div class="flex justify-between"><dt>Other charges</dt><dd x-text="'Rs. ' + money(otherTotal)">Rs. {{ number_format($job->other_total,2) }}</dd></div>
             <div class="flex justify-between"><dt>Discount</dt><dd id="job-summary-discount" x-text="'- Rs. ' + money(discountAmount)">- Rs. {{ number_format($job->discount,2) }}</dd></div>
             <div class="flex justify-between border-t pt-3 text-lg font-bold"><dt>Total</dt><dd id="job-summary-total" x-text="'Rs. ' + money(jobTotal)">Rs. {{ number_format($job->total,2) }}</dd></div>
-            <div class="flex justify-between text-sm font-semibold text-slate-500"><dt>{{ $paymentSummary['previousBalance'] > $oldDue ? 'Earlier balances included' : 'Earlier unpaid balances' }}</dt><dd class="font-bold text-red-600">Rs. {{ number_format($paymentSummary['previousBalance'],2) }}</dd></div>
-            <div class="flex justify-between border-t pt-3 text-lg font-bold" x-show="includePreviousBalance" x-cloak><dt>Grand Total</dt><dd id="job-summary-grand-total" x-text="'Rs. ' + money(jobTotal + {{ (float) $paymentSummary['previousBalance'] }})">Rs. {{ number_format($job->total + $paymentSummary['previousBalance'],2) }}</dd></div>
+            <div class="flex justify-between text-sm font-semibold text-slate-500"><dt>Customer balances included</dt><dd class="font-bold text-red-600" x-text="'Rs. ' + money(selectedOtherValue)">Rs. {{ number_format($paymentSummary['previousBalance'],2) }}</dd></div>
+            <div class="flex justify-between border-t pt-3 text-lg font-bold" x-show="includePreviousBalance" x-cloak><dt>Grand Total</dt><dd id="job-summary-grand-total" x-text="'Rs. ' + money(jobTotal + selectedOtherValue)">Rs. {{ number_format($job->total + $paymentSummary['previousBalance'],2) }}</dd></div>
             @if(!$job->invoice && ($advancePaid > 0 || $advanceHold > 0))
             <div class="flex justify-between border-t pt-2"><dt>Advance paid</dt><dd class="font-bold text-emerald-600">Rs. {{ number_format($advancePaid, 2) }}</dd></div>
             @if($advanceHold > 0)<div class="flex justify-between"><dt>Advance cheque hold</dt><dd class="font-bold text-amber-600">Rs. {{ number_format($advanceHold, 2) }}</dd></div>@endif
-            <div class="flex justify-between font-bold"><dt>Current job balance</dt><dd x-text="'Rs. ' + money(Math.max(0, jobTotal - {{ $advancePaid + $advanceHold }}))">Rs. {{ number_format(max(0, $job->total - $advancePaid - $advanceHold), 2) }}</dd></div>
+            <div class="flex justify-between font-bold"><dt>Current job balance</dt><dd x-text="'Rs. ' + money(Math.max(0, jobTotal - ({{ $advancePaid + $advanceHold }} - advanceOnOld)))">Rs. {{ number_format(max(0, $job->total - $advancePaid - $advanceHold), 2) }}</dd></div>
             @if($oldDue > 0)
             <div class="flex justify-between"><dt>Advance towards old dues</dt><dd id="advance-old-allocation" class="font-bold text-emerald-600" x-text="'Rs. ' + money(advanceOnOld)">Rs. {{ number_format($advanceOldApplied, 2) }}</dd></div>
             <div class="flex justify-between"><dt>Old dues after advance</dt><dd class="font-bold text-red-600" x-text="'Rs. ' + money({{ (float) $oldDue }} - advanceOnOld)">Rs. {{ number_format($oldDue - $advanceOldApplied, 2) }}</dd></div>
@@ -141,24 +156,20 @@
             <div class="flex justify-between" x-show="{{ $advanceTotal }} > jobTotal + (includePaymentBalance ? {{ (float) $oldDue }} : 0)" x-cloak><dt>Unused advance / cash change at billing</dt><dd x-text="'Rs. ' + money(Math.max(0, {{ $advanceTotal }} - jobTotal - (includePaymentBalance ? {{ (float) $oldDue }} : 0)))"></dd></div>
             @endif
             @if($job->invoice)
-            <div class="flex justify-between border-t border-dashed pt-2 text-xs font-semibold text-slate-500"><dt>Paid</dt><dd class="text-emerald-600 font-bold" x-text="'Rs. ' + money(includePreviousBalance ? {{ $paymentSummary['paid'] }} : {{ (float) $job->invoice->paid_amount }})">Rs. {{ number_format($paymentSummary['paid'],2) }}</dd></div>
-            <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Amount received</dt><dd class="font-bold" x-text="'Rs. ' + money(includePreviousBalance ? {{ $paymentSummary['received'] }} : {{ $job->invoice->received_amount }})">Rs. {{ number_format($paymentSummary['received'],2) }}</dd></div>
-            <div class="flex justify-between text-xs font-semibold text-violet-700"><dt>Change to return</dt><dd class="font-bold" x-text="'Rs. ' + money(includePreviousBalance ? {{ $paymentSummary['change'] }} : {{ $job->invoice->change_amount }})">Rs. {{ number_format($paymentSummary['change'],2) }}</dd></div>
-            <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Cheque Hold</dt><dd class="text-amber-600 font-bold" x-text="'Rs. ' + money(includePreviousBalance ? {{ $paymentSummary['hold'] }} : {{ (float) $job->invoice->hold_amount }})">Rs. {{ number_format($paymentSummary['hold'],2) }}</dd></div>
+            <div class="flex justify-between border-t border-dashed pt-2 text-xs font-semibold text-slate-500"><dt>Paid</dt><dd class="text-emerald-600 font-bold" x-text="'Rs. ' + money(includePreviousBalance ? selectedPaid : {{ (float) $job->invoice->paid_amount }})">Rs. {{ number_format($paymentSummary['paid'],2) }}</dd></div>
+            <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Amount received</dt><dd class="font-bold" x-text="'Rs. ' + money(includePreviousBalance ? selectedReceived : {{ $job->invoice->received_amount }})">Rs. {{ number_format($paymentSummary['received'],2) }}</dd></div>
+            <div class="flex justify-between text-xs font-semibold text-slate-500" x-show="includePreviousBalance && excludedApplied > 0" x-cloak><dt>Allocated to bills not included</dt><dd x-text="'Rs. ' + money(excludedApplied)"></dd></div>
+            <div class="flex justify-between text-xs font-semibold text-violet-700"><dt>Change to return</dt><dd class="font-bold" x-text="'Rs. ' + money(includePreviousBalance ? selectedChange : {{ $job->invoice->change_amount }})">Rs. {{ number_format($paymentSummary['change'],2) }}</dd></div>
+            <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Cheque Hold</dt><dd class="text-amber-600 font-bold" x-text="'Rs. ' + money(includePreviousBalance ? selectedHold : {{ (float) $job->invoice->hold_amount }})">Rs. {{ number_format($paymentSummary['hold'],2) }}</dd></div>
             <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Due</dt><dd class="text-red-600 font-bold" x-text="'Rs. ' + money(Math.max(0, jobTotal - {{ (float) $job->invoice->paid_amount }} - {{ (float) $job->invoice->hold_amount }}))">Rs. {{ number_format($job->invoice->due_amount,2) }}</dd></div>
-            @php
-                $combinedPaymentStatus = $paymentSummary['hold'] > 0
-                    ? ($paymentSummary['due'] > 0 ? 'Partially Paid / Hold' : 'Hold')
-                    : ($paymentSummary['due'] <= 0 ? 'Completed' : ($paymentSummary['paid'] > 0 ? 'Partially Paid' : 'Unpaid'));
-            @endphp
-            <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Payment status</dt><dd x-text="includePreviousBalance ? @js($combinedPaymentStatus) : @js($job->invoice->status === 'Paid' ? 'Completed' : $job->invoice->status)">{{ $job->invoice->status === 'Paid' ? 'Completed' : $job->invoice->status }}</dd></div>
+            <div class="flex justify-between text-xs font-semibold text-slate-500"><dt>Payment status</dt><dd>{{ $job->invoice->status }}</dd></div>
             @endif
             @if($oldDue > 0)
             <div class="flex justify-between border-t pt-3 text-sm font-bold" x-show="includePreviousBalance" x-cloak><dt>Total Due Balance</dt>
                 @if($job->invoice)
-                <dd class="text-red-600" x-text="'Rs. ' + money(Math.max(0, jobTotal - {{ (float) $job->invoice->paid_amount }} - {{ (float) $job->invoice->hold_amount }}) + {{ (float) $oldDue }})">Rs. {{ number_format($job->invoice->due_amount + $oldDue, 2) }}</dd>
+                <dd class="text-red-600" x-text="'Rs. ' + money(Math.max(0, jobTotal - {{ (float) $job->invoice->paid_amount }} - {{ (float) $job->invoice->hold_amount }}) + selectedOtherDue)">Rs. {{ number_format($job->invoice->due_amount + $oldDue, 2) }}</dd>
                 @else
-                <dd id="advance-total-balance" class="text-red-600" x-text="'Rs. ' + money(advanceBalanceDue)">Rs. {{ number_format(max(0, $job->total - $advanceTotal) + $oldDue - $advanceOldApplied, 2) }}</dd>
+                <dd id="advance-total-balance" class="text-red-600" x-text="'Rs. ' + money(advanceBalanceDue)">Rs. {{ number_format(max(0, $job->total - ($advanceTotal - $advanceOldApplied)) + $oldDue - $advanceOldApplied, 2) }}</dd>
                 @endif
             </div>
             @endif
@@ -182,34 +193,7 @@
                 </form>
             </details>
         @endif
-        <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <input type="hidden" name="show_previous_balance_on_bill" form="job-update-form" :value="includePreviousBalance ? 1 : 0" value="{{ $job->show_previous_balance_on_bill ? 1 : 0 }}">
-            <label class="flex items-start gap-2 text-sm font-semibold text-slate-700">
-                <input type="checkbox" x-model="includePreviousBalance" class="mt-0.5 size-4 accent-red-600" @checked(old('show_previous_balance_on_bill', $job->show_previous_balance_on_bill))>
-                <span>Include outstanding balances on bill</span>
-            </label>
-            <p class="mt-2 text-xs text-slate-500">Shows dated unpaid bills and Grand Total. Save with {{ $isLocked ? 'Update Status' : 'Update job' }}{{ $isLocked || $job->invoice ? '.' : ' or Generate invoice.' }}</p>
-            <div x-show="includePreviousBalance" x-cloak class="mt-3 space-y-2 border-t border-slate-200 pt-3 text-xs">
-                @if(!$job->invoice && $advanceTotal > 0)
-                <p class="text-slate-500">Advance allocation is a preview until billing. New job charges are covered first, then the oldest unpaid bills.</p>
-                @endif
-                @php $earlierDueBeforeRow = 0; @endphp
-                @forelse($previousBalances as $balance)
-                    <div class="flex justify-between gap-3">
-                        <span>{{ $balance['reference'] }}<span class="block text-slate-500">{{ $balance['date'] }}</span><span class="block text-slate-500">{{ $balance['status'] }}</span></span>
-                        <div class="shrink-0 text-right"><span class="block font-bold text-red-600">Rs. {{ number_format($balance['amount'],2) }}</span>
-                            @if(!$job->invoice && $advanceTotal > 0)
-                            <span class="block text-emerald-700" x-show="advanceOnOld > {{ $earlierDueBeforeRow }}" x-cloak x-text="'After advance: Rs. ' + money(Math.max(0, {{ $balance['amount'] }} - Math.max(0, advanceOnOld - {{ $earlierDueBeforeRow }})))"></span>
-                            @endif
-                            <span @if(!$job->invoice && $advanceTotal > 0) x-show="advanceOnOld <= {{ $earlierDueBeforeRow }}" @endif><x-due-payment-button :invoice-id="$balance['invoice_id']" :due="$balance['amount']" :number="$balance['invoice_number']" :paid="$balance['paid']" :hold="$balance['hold']" class="mt-1"/></span>
-                        </div>
-                    </div>
-                @php $earlierDueBeforeRow += $balance['amount']; @endphp
-                @empty
-                    <p class="text-slate-500">No previous unpaid bills.</p>
-                @endforelse
-            </div>
-        </div>
+        @include('jobs.partials.customer-balances')
         @if(auth()->user()->canAccess('job_card.edit') && $job->status !== 'Cancelled' && $job->invoice?->status !== 'Cancelled')
         @php
             $previousBalanceLatestDate = min(today()->toDateString(), $job->invoice?->created_at->toDateString() ?? today()->toDateString());
@@ -279,9 +263,12 @@
             <input type="hidden" name="service_name" :value="serviceName" value="{{ old('service_name', $job->service_name ?: 'Service') }}">
             <input type="hidden" name="other_income_name" :value="otherIncomeName" value="{{ old('other_income_name', $job->other_income_name ?: 'Other Income') }}">
             <input type="hidden" name="show_previous_balance_on_bill" :value="includePreviousBalance ? 1 : 0" value="{{ $job->show_previous_balance_on_bill ? 1 : 0 }}">
+            <input type="hidden" name="balance_selection_present" value="1">
+            <template x-for="id in excludedBalanceIds" :key="id"><input type="hidden" name="excluded_balance_invoice_ids[]" :value="id"></template>
             <input type="hidden" name="include_previous_balance" value="0">
             <label class="flex items-start gap-2 text-sm font-semibold" x-show="repairPayment !== 'salary'"><input type="checkbox" name="include_previous_balance" value="1" x-model="includePaymentBalance" :disabled="repairPayment === 'salary'" @checked(old('include_previous_balance', true))><span>Include old balances in this payment</span></label>
-            <p class="text-xs text-slate-500" x-show="repairPayment !== 'salary'">Pays this bill first, then earlier unpaid balances. Cash change is calculated after both.</p>
+            <p class="text-xs text-slate-500" x-show="repairPayment !== 'salary'">Pays the oldest unpaid bill first. To choose exact amounts for each bill, use the allocation option below. Cash change is calculated after all selected dues.</p>
+            @include('jobs.partials.invoice-allocations')
             <x-split-payments :accounts="$accounts" :change-total="max(0, $job->total + $oldDue - $advanceTotal)" due-preview />
             <div class="mt-3">
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Assign Parts Commission (Optional)</label>
@@ -803,7 +790,7 @@ function openUnlockModal() {
             <div class="flex gap-3">
                 <button onclick="document.getElementById('print-invoice-dialog').close()" type="button" class="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition text-sm"><span class="block text-[9px]">Esc</span>Close</button>
                 <button onclick="openPrint('a4')" type="button" class="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-200 transition text-sm"><span class="block text-[9px]">Alt+P</span>Print A4</button>
-                <a href="{{ route('invoices.public.pdf', ['token' => session('print_invoice'), 'hide_total_balance_due' => 1]) }}" target="_blank" onclick="document.getElementById('print-invoice-dialog').close()" class="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition text-sm flex flex-col items-center justify-center"><span class="block text-[9px]">Alt+D</span>PDF</a>
+                <a href="{{ route('invoices.public.pdf', ['token' => session('print_invoice'), 'hide_total_balance_due' => 0]) }}" target="_blank" onclick="document.getElementById('print-invoice-dialog').close()" class="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition text-sm flex flex-col items-center justify-center"><span class="block text-[9px]">Alt+D</span>PDF</a>
             </div>
         </div>
     </div>
@@ -814,7 +801,7 @@ function openUnlockModal() {
     });
     function openPrint(format) {
         const token = "{{ session('print_invoice') }}";
-        const url = `{{ url('invoice') }}/${token}?print=1&format=${format}&hide_total_balance_due=1`;
+        const url = `{{ url('invoice') }}/${token}?print=1&format=${format}&hide_total_balance_due=0`;
         window.open(url, '_blank');
         document.getElementById('print-invoice-dialog').close();
     }

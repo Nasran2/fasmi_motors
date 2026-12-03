@@ -42,9 +42,9 @@ class WorkshopService
         );
     }
 
-    public function invoice(JobCard $job, float $paid, string $method, ?int $accountId = null, ?array $payments = null, ?int $partsTechnicianId = null, bool $includePrevious = true, $paidAt = null): Invoice
+    public function invoice(JobCard $job, float $paid, string $method, ?int $accountId = null, ?array $payments = null, ?int $partsTechnicianId = null, bool $includePrevious = true, $paidAt = null, ?array $allocations = null): Invoice
     {
-        return DB::transaction(function () use ($job, $paid, $method, $accountId, $payments, $partsTechnicianId, $includePrevious, $paidAt) {
+        return DB::transaction(function () use ($job, $paid, $method, $accountId, $payments, $partsTechnicianId, $includePrevious, $paidAt, $allocations) {
             $job = JobCard::lockForUpdate()->findOrFail($job->id);
             if ($job->invoice) {
                 throw ValidationException::withMessages(['invoice' => 'This job card is already billed.']);
@@ -74,7 +74,13 @@ class WorkshopService
             if ($settlement->total(array_filter($rows, fn ($row) => $row['method'] !== 'Cash')) > round($available, 2)) {
                 throw ValidationException::withMessages(['paid_amount' => 'Non-cash payments cannot exceed the available bill balances.']);
             }
-            app(JobPaymentAllocationService::class)->receive($job, $invoice, $rows, $paidAt, includePrevious: $includePrevious);
+            if ($allocations !== null) {
+                if (array_key_exists('current', $allocations)) {
+                    $allocations[$invoice->id] = $allocations['current'];
+                    unset($allocations['current']);
+                }
+            }
+            app(JobPaymentAllocationService::class)->receive($job, $invoice, $rows, $paidAt, includePrevious: $includePrevious, allocations: $allocations);
             $invoice->refresh();
             $invoice->payment_method = count($rows) > 1 ? 'Mixed' : $method;
             $settlement->saveStatus($invoice);

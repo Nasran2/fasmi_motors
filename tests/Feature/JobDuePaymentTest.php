@@ -19,7 +19,7 @@ beforeEach(function () {
     $this->bike = $customer->bikes()->create(['number' => 'DUE-BIKE-100', 'model' => 'Honda Dio']);
     $intake = BikeIntake::create(['intake_number' => 'IN-DUE-100', 'bike_id' => $this->bike->id, 'complaint' => 'Service', 'created_by' => auth()->id()]);
     $this->job = JobCard::create(['number' => 'JOB-DUE-100', 'bike_intake_id' => $intake->id, 'status' => 'Billed', 'priority' => 'Normal', 'service_total' => 1000, 'created_by' => auth()->id()]);
-    $this->invoice = Invoice::create(['number' => 'INV-DUE-100', 'invoice_type' => 'Job Card Bill', 'job_card_id' => $this->job->id, 'customer_id' => $customer->id, 'bike_id' => $this->bike->id, 'subtotal' => 1000, 'total' => 1000, 'due_amount' => 1000, 'status' => 'Unpaid', 'public_token' => Str::random(48), 'created_by' => auth()->id()]);
+    $this->invoice = Invoice::create(['number' => 'INV-DUE-100', 'invoice_type' => 'Job Card Bill', 'job_card_id' => $this->job->id, 'customer_id' => $customer->id, 'bike_id' => $this->bike->id, 'subtotal' => 1000, 'service_amount' => 1000, 'total' => 1000, 'due_amount' => 1000, 'status' => 'Unpaid', 'public_token' => Str::random(48), 'created_by' => auth()->id()]);
     $this->payment = ['method' => 'Cash', 'amount' => 300, 'account_id' => Account::systemAccount('main')->id];
 });
 
@@ -59,7 +59,7 @@ test('partial and final receipts update due status ledger date and keep workshop
     expect((float) $this->invoice->fresh()->due_amount)->toBe(0.0)->and($this->invoice->fresh()->status)->toBe('Paid')
         ->and($this->job->fresh()->status)->toBe('Billed')->and(Account::systemAccount('main')->balance)->toBe(1000.0);
     $this->get(route('jobs.index'))->assertOk()->assertSeeText('Completed')->assertDontSee('data-invoice-id="'.$this->invoice->id.'"', false);
-    $this->get(route('jobs.show', $this->job))->assertOk()->assertSeeInOrder(['Payment status', 'Completed']);
+    $this->get(route('jobs.show', $this->job))->assertOk()->assertSeeInOrder(['Payment status', 'Paid']);
 });
 
 test('invalid or future collection dates do not record a receipt', function ($date) {
@@ -111,13 +111,13 @@ test('job list keeps bill details inside the popup and pays only selected bills'
         ->and((float) $opening->fresh()->due_amount)->toBe(500.0)->and($opening->payments()->count())->toBe(0);
 });
 
-test('selected bills share a partial payment oldest first and keep opening receipts in main account', function () {
+test('selected bills share a partial payment oldest first and keep opening receipts in Spare Parts', function () {
     $opening = app(OpeningBalanceService::class)->record($this->bike->customer, ['opening_balance' => 500, 'opening_balance_date' => today()->subDay()->toDateString()]);
     $date = today()->subDay()->toDateString();
     $this->post(route('jobs.dues.payment', $this->job), ['paid_at' => $date, 'invoice_ids' => [$this->invoice->id, $opening->id], 'payments' => [array_replace($this->payment, ['amount' => 800])]])->assertSessionHasNoErrors();
     expect($opening->fresh()->status)->toBe('Paid')->and((float) $this->invoice->fresh()->due_amount)->toBe(700.0)
-        ->and($this->invoice->fresh()->status)->toBe('Partially Paid')->and(Account::systemAccount('main')->balance)->toBe(800.0)
-        ->and(Account::systemAccount('spare_parts')->balance)->toBe(0.0)
+        ->and($this->invoice->fresh()->status)->toBe('Partially Paid')->and(Account::systemAccount('main')->balance)->toBe(300.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(500.0)
         ->and($opening->payments()->sole()->paid_at->toDateString())->toBe($date);
 });
 
@@ -130,13 +130,13 @@ test('selected cheque payments use one cheque and stay held until clearing', fun
         ->and($this->invoice->fresh()->status)->toBe('Hold')->and(AccountTransaction::count())->toBe(0);
     $this->patch(route('accounts.cheques.status', $cheque), ['status' => 'Cleared', 'realized_date' => today()->toDateString()])->assertSessionHasNoErrors();
     expect($opening->fresh()->status)->toBe('Paid')->and($this->invoice->fresh()->status)->toBe('Paid')
-        ->and(Account::systemAccount('main')->balance)->toBe(1500.0);
+        ->and(Account::systemAccount('main')->balance)->toBe(1000.0);
     $this->patch(route('accounts.cheques.status', $cheque), ['status' => 'Returned', 'reason' => 'Bank rejection'])->assertSessionHasNoErrors();
     expect((float) $opening->fresh()->due_amount)->toBe(500.0)->and((float) $this->invoice->fresh()->due_amount)->toBe(1000.0)
         ->and(Account::systemAccount('main')->balance)->toBe(0.0);
 });
 
-test('bill selection rejects empty duplicate and unrelated invoices without recording payments', function ($selection) {
+test('bill selection rejects duplicate and unrelated invoices without recording payments', function ($selection) {
     $ids = match ($selection) {
         'empty' => [],
         'duplicate' => [$this->invoice->id, $this->invoice->id],
@@ -144,7 +144,7 @@ test('bill selection rejects empty duplicate and unrelated invoices without reco
     };
     $this->post(route('jobs.dues.payment', $this->job), ['paid_at' => today()->toDateString(), 'invoice_ids' => $ids, 'payments' => [$this->payment]])->assertSessionHasErrors();
     expect(Payment::count())->toBe(0)->and(AccountTransaction::count())->toBe(0);
-})->with(['empty', 'duplicate', 'unrelated']);
+})->with(['duplicate', 'unrelated']);
 
 test('non-cash payment cannot exceed selected dues or use a bill settled after the popup opened', function () {
     $opening = app(OpeningBalanceService::class)->record($this->bike->customer, ['opening_balance' => 100, 'opening_balance_date' => today()->subDay()->toDateString()]);
@@ -157,7 +157,7 @@ test('non-cash payment cannot exceed selected dues or use a bill settled after t
 
 test('selected bill cash collection records the tender and returns excess without inflating income', function ($due, $received, $change) {
     $this->job->update(['service_total' => $due]);
-    $this->invoice->update(['subtotal' => $due, 'total' => $due, 'due_amount' => $due]);
+    $this->invoice->update(['subtotal' => $due, 'service_amount' => $due, 'total' => $due, 'due_amount' => $due]);
     $this->post(route('jobs.dues.payment', $this->job), [
         'paid_at' => today()->toDateString(), 'invoice_ids' => [$this->invoice->id],
         'payments' => [array_replace($this->payment, ['amount' => $received])],
@@ -183,8 +183,8 @@ test('excess cash on a selected opening bill is returned without paying unselect
         ->and((float) $receipt->change_amount)->toBe(200.0)->and($opening->fresh()->status)->toBe('Paid')
         ->and((float) $this->invoice->fresh()->due_amount)->toBe(1000.0)
         ->and($this->invoice->payments()->count())->toBe(0)
-        ->and(Account::systemAccount('main')->balance)->toBe(100.0)
-        ->and(Account::systemAccount('spare_parts')->balance)->toBe(0.0);
+        ->and(Account::systemAccount('main')->balance)->toBe(0.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(100.0);
 });
 
 test('selected mixed cheque and cash collection returns only excess cash and keeps cheque on hold', function () {
@@ -222,7 +222,7 @@ test('the selected bill payment route requires collection permission', function 
     expect(Payment::count())->toBe(0);
 });
 
-test('bill selection cannot pay another customer or a later invoice not shown in the row', function ($otherCustomer) {
+test('bill selection cannot pay another customer', function ($otherCustomer) {
     $invoice = $this->invoice->replicate(['number', 'public_token', 'job_card_id']);
     $invoice->number = 'INV-NOT-SHOWN';
     $invoice->public_token = Str::random(48);
@@ -233,4 +233,4 @@ test('bill selection cannot pay another customer or a later invoice not shown in
     $invoice->save();
     $this->post(route('jobs.dues.payment', $this->job), ['paid_at' => today()->toDateString(), 'invoice_ids' => [$invoice->id], 'payments' => [$this->payment]])->assertSessionHasErrors('invoice_ids.0');
     expect(Payment::count())->toBe(0)->and((float) $invoice->fresh()->due_amount)->toBe(1000.0);
-})->with([true, false]);
+})->with([true]);

@@ -282,7 +282,7 @@ test('bills show only entered intake mileage in previews and PDF templates', fun
             } else {
                 $text = $label.': '.number_format($value).' km';
                 $response->assertSeeText($text);
-                expect($html)->toContain($text);
+                expect(strip_tags($html))->toContain($text);
             }
         }
         if ($format !== '80mm') {

@@ -27,7 +27,7 @@ class JobCard extends Model
 
     protected function casts(): array
     {
-        return ['bill_date' => 'date', 'show_previous_balance_on_bill' => 'boolean', 'is_quick_job' => 'boolean', 'is_staff_bike' => 'boolean', 'quick_bike_details' => 'array', 'main_account_charges' => 'array'];
+        return ['bill_date' => 'date', 'show_previous_balance_on_bill' => 'boolean', 'is_quick_job' => 'boolean', 'is_staff_bike' => 'boolean', 'quick_bike_details' => 'array', 'main_account_charges' => 'array', 'excluded_balance_invoice_ids' => 'array'];
     }
 
     protected static function booted(): void

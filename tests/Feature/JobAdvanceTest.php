@@ -215,7 +215,7 @@ test('multiple advances reduce the final bill before new receipts and earlier du
         $this->post(route('jobs.advances.store', $this->job), array_replace($this->data, ['advance_amount' => $amount]))->assertSessionHasNoErrors();
     }
     $this->post(route('jobs.invoice', $this->job), ['payments' => [['method' => 'Cash', 'amount' => 3700, 'account_id' => Account::systemAccount('main')->id]]])->assertSessionHasNoErrors();
-    expect((float) $this->job->fresh()->invoice->paid_amount)->toBe(5000.0)->and((float) $opening->fresh()->due_amount)->toBe(300.0)
+    expect((float) $this->job->fresh()->invoice->paid_amount)->toBe(4700.0)->and((float) $opening->fresh()->due_amount)->toBe(0.0)
         ->and(Account::systemAccount('main')->balance)->toBe(2000.0)->and(Account::systemAccount('spare_parts')->balance)->toBe(3200.0);
 });
 

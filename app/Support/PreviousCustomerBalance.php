@@ -20,27 +20,32 @@ final class PreviousCustomerBalance
         if (! $customerId) {
             return collect();
         }
+
+        return self::forCustomer((int) $customerId, $current->shop_type ?? session('shop_mode', 'workshop'), $current, $includeSettled);
+    }
+
+    public static function selectedForJob(JobCard $job, ?Invoice $current = null, bool $includeSettled = false): Collection
+    {
+        $excluded = array_map('intval', $job->excluded_balance_invoice_ids ?? []);
+
+        return self::forJob($job, $current, $includeSettled)->reject(fn ($bill) => in_array($bill['invoice_id'], $excluded, true))->values();
+    }
+
+    public static function forInvoice(Invoice $invoice, bool $includeSettled = false): Collection
+    {
+        return $invoice->jobCard
+            ? self::selectedForJob($invoice->jobCard, $invoice, $includeSettled)
+            : ($invoice->customer_id ? self::forCustomer($invoice->customer_id, $invoice->shop_type, $invoice, $includeSettled) : collect());
+    }
+
+    private static function forCustomer(int $customerId, string $shop, ?Invoice $current, bool $includeSettled): Collection
+    {
         $invoices = Invoice::withoutGlobalScope(ShopScope::class)
-            ->with('jobCard')
-            ->where('shop_type', $current->shop_type ?? 'workshop')
-            ->where('customer_id', $customerId)
-            ->where('status', '!=', 'Cancelled')
-            ->where('invoice_type', '!=', 'Quotation')
+            ->with(['bike', 'jobCard.intake.bike'])
+            ->where('shop_type', $shop)->customerAccount($customerId)
+            ->where('status', '!=', 'Cancelled')->where('invoice_type', '!=', 'Quotation')
             ->when(! $includeSettled, fn ($query) => $query->where('due_amount', '>', 0))
-            ->when($current, function ($query) use ($current) {
-                // Reopening a bill must not include bills issued after it.
-                $query->where(function ($query) use ($current) {
-                    $query->whereRaw('COALESCE(invoices.bill_date, invoices.created_at) < ?', [$current->bill_date])
-                        ->orWhere(function ($query) use ($current) {
-                            $query->whereRaw('COALESCE(invoices.bill_date, invoices.created_at) = ?', [$current->bill_date])->where('id', '<', $current->id);
-                        })
-                        ->orWhere(function ($query) use ($current) {
-                            // An old balance can be recorded later, including on the bill's date.
-                            $query->whereIn('invoice_type', ['Opening Balance', 'Opening Due'])
-                                ->billDatedOn($current->bill_date->toDateString(), '<=');
-                        });
-                });
-            })
+            ->when($current, fn ($query) => $query->where('id', '!=', $current->id))
             ->orderByRaw('COALESCE(invoices.bill_date, invoices.created_at)')->orderBy('id')->get();
 
         $completedDates = DB::table('job_card_status_logs')
@@ -54,6 +59,8 @@ final class PreviousCustomerBalance
             'amount' => (float) $invoice->due_amount,
             'invoice_id' => $invoice->id,
             'invoice_number' => $invoice->number,
+            'sort_date' => $invoice->bill_date->format('Y-m-d H:i:s'),
+            'bike_number' => $invoice->bike?->number ?? $invoice->jobCard?->bike?->number ?? '—',
             'paid' => (float) $invoice->paid_amount,
             'hold' => (float) $invoice->hold_amount,
             'status' => $invoice->status,

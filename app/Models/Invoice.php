@@ -63,7 +63,9 @@ class Invoice extends Model
     {
         $query->where(fn (Builder $query) => $query->where('customer_id', $customerId)
             ->orWhere(fn (Builder $query) => $query->whereNull('customer_id')
-                ->whereHas('jobCard.intake.bike', fn (Builder $bike) => $bike->where('customer_id', $customerId))));
+                ->where(fn (Builder $legacy) => $legacy
+                    ->whereHas('jobCard.intake.bike', fn (Builder $bike) => $bike->where('customer_id', $customerId))
+                    ->orWhereHas('jobCard', fn (Builder $job) => $job->where('is_quick_job', true)->where('quick_customer_id', $customerId)))));
     }
 
     public function getReceivedAmountAttribute(): float

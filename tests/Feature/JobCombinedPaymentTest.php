@@ -27,15 +27,15 @@ beforeEach(function () {
     $this->correction = $this->cash + ['reason' => 'Payment includes the opening balance', 'paid_at' => today()->toDateString()];
 });
 
-test('35000 received covers the current bill and opening balance leaving 2500 with no cash change', function () {
+test('35000 received covers the current bill and opening balance leaving 2500 on the current bill with no cash change', function () {
     $this->post(route('jobs.invoice', $this->job), ['payments' => [$this->cash]])->assertSessionHasNoErrors();
     $invoice = $this->job->fresh()->invoice;
     $pieces = Payment::orderBy('id')->get();
-    expect((float) $invoice->paid_amount)->toBe(27500.0)->and((float) $invoice->due_amount)->toBe(0.0)
-        ->and((float) $this->opening->fresh()->paid_amount)->toBe(7500.0)->and((float) $this->opening->fresh()->due_amount)->toBe(2500.0)
+    expect((float) $invoice->paid_amount)->toBe(25000.0)->and((float) $invoice->due_amount)->toBe(2500.0)
+        ->and((float) $this->opening->fresh()->paid_amount)->toBe(10000.0)->and((float) $this->opening->fresh()->due_amount)->toBe(0.0)
         ->and($pieces->pluck('receipt_group_id')->unique())->toHaveCount(1)->and((float) $pieces->sum('received_amount'))->toBe(35000.0)
-        ->and((float) $pieces->sum('change_amount'))->toBe(0.0)->and(Account::systemAccount('main')->balance)->toBe(15490.0)
-        ->and(Account::systemAccount('spare_parts')->balance)->toBe(19510.0);
+        ->and((float) $pieces->sum('change_amount'))->toBe(0.0)->and(Account::systemAccount('main')->balance)->toBe(8000.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(27000.0);
     $summary = JobPaymentSummary::data($this->job->fresh());
     expect($summary['paid'])->toBe(35000.0)->and($summary['due'])->toBe(2500.0)->and($summary['previousBalance'])->toBe(10000.0);
     $this->get(route('jobs.show', $this->job))->assertOk()->assertSeeText('Rs. 37,500.00')->assertSeeText('Rs. 35,000.00')->assertSeeText('Rs. 2,500.00')
@@ -56,12 +56,12 @@ test('editing a legacy current-only cash receipt reallocates excess and records 
     expect((float) $original->change_amount)->toBe(7500.0)->and((float) $this->opening->fresh()->due_amount)->toBe(10000.0);
     $this->put(route('jobs.payments.update', [$this->job, $original]), $this->correction)->assertSessionHasNoErrors();
     $change = PaymentCorrection::sole();
-    expect((float) $this->opening->fresh()->due_amount)->toBe(2500.0)->and($original->fresh()->status)->toBe('Cancelled')
+    expect((float) $this->opening->fresh()->due_amount)->toBe(0.0)->and($original->fresh()->status)->toBe('Cancelled')
         ->and($change->after['received_amount'])->toBe(35000)->and($change->after['change_amount'])->toBe(0)
         ->and($change->after['allocations'])->toHaveCount(2)->and($change->after['include_previous_balance'])->toBeTrue();
     $replacement = Payment::findOrFail($change->replacement_payment_id);
     $this->put(route('jobs.payments.update', [$this->job, $replacement]), array_replace($this->correction, ['amount' => 30000]))->assertSessionHasNoErrors();
-    expect((float) $this->opening->fresh()->due_amount)->toBe(7500.0)->and(PaymentCorrection::count())->toBe(2)
+    expect((float) $this->opening->fresh()->due_amount)->toBe(0.0)->and(PaymentCorrection::count())->toBe(2)
         ->and(JobPaymentSummary::data($this->job->fresh())['paid'])->toBe(30000.0);
     $latest = Payment::findOrFail(PaymentCorrection::latest('id')->first()->replacement_payment_id);
     $this->put(route('jobs.payments.update', [$this->job, $latest]), $this->correction + ['include_previous_balance' => 0])->assertSessionHasNoErrors();
@@ -76,11 +76,11 @@ test('combined pending cheques can be corrected as one receipt and still obey cl
     $held = $invoice->payments()->sole();
     $cheque = Cheque::sole();
     expect((float) $cheque->amount)->toBe(35000.0)->and($cheque->payments()->count())->toBe(2)
-        ->and((float) $this->opening->fresh()->hold_amount)->toBe(7500.0)->and(AccountTransaction::count())->toBe(0);
+        ->and((float) $this->opening->fresh()->hold_amount)->toBe(10000.0)->and(AccountTransaction::count())->toBe(0);
     expect(fn () => app(SettlementService::class)->resolve($cheque, 'Cleared', today()->toDateString()))->toThrow(ValidationException::class);
     $this->put(route('jobs.payments.update', [$this->job, $held]), array_replace($this->correction, ['amount' => 30000]))->assertSessionHasNoErrors();
     expect($cheque->fresh()->status)->toBe('Cancelled')->and((float) $this->opening->fresh()->hold_amount)->toBe(0.0)
-        ->and((float) $this->opening->fresh()->due_amount)->toBe(7500.0)->and(JobPaymentSummary::data($this->job->fresh())['paid'])->toBe(30000.0);
+        ->and((float) $this->opening->fresh()->due_amount)->toBe(0.0)->and(JobPaymentSummary::data($this->job->fresh())['paid'])->toBe(30000.0);
 });
 
 test('combined cheque clearing and return update both bills and protect settled cheques from editing', function () {
@@ -89,7 +89,7 @@ test('combined cheque clearing and return update both bills and protect settled 
     $cheque = Cheque::sole();
     $receipt = Payment::first();
     app(SettlementService::class)->resolve($cheque, 'Cleared', today()->toDateString());
-    expect(JobPaymentSummary::data($this->job->fresh())['paid'])->toBe(35000.0)->and((float) $this->opening->fresh()->due_amount)->toBe(2500.0);
+    expect(JobPaymentSummary::data($this->job->fresh())['paid'])->toBe(35000.0)->and((float) $this->opening->fresh()->due_amount)->toBe(0.0);
     $this->put(route('jobs.payments.update', [$this->job, $receipt]), $this->correction)->assertSessionHasErrors('payment');
     app(SettlementService::class)->resolve($cheque, 'Returned', reason: 'Bank rejected cheque');
     expect(JobPaymentSummary::data($this->job->fresh())['due'])->toBe(37500.0)->and(Account::systemAccount('main')->balance)->toBe(0.0)
@@ -107,7 +107,7 @@ test('an invalid combined correction rolls back every invoice allocation and led
     $this->post(route('jobs.invoice', $this->job), ['payments' => [$this->cash]])->assertSessionHasNoErrors();
     $receipt = Payment::first();
     $this->put(route('jobs.payments.update', [$this->job, $receipt]), array_replace($this->correction, ['method' => 'Card', 'amount' => 40000]))->assertSessionHasErrors('payments');
-    expect($receipt->fresh()->status)->toBe('Completed')->and((float) $this->opening->fresh()->due_amount)->toBe(2500.0)
+    expect($receipt->fresh()->status)->toBe('Completed')->and((float) $this->opening->fresh()->due_amount)->toBe(0.0)
         ->and(PaymentCorrection::count())->toBe(0)->and(AccountTransaction::where('status', 'reversed')->count())->toBe(0);
 });
 
@@ -118,7 +118,7 @@ test('combined payments stay with the billed customer after the bike changes own
     $otherOpening = app(OpeningBalanceService::class)->record($other, ['opening_balance' => 2000, 'opening_balance_date' => today()->subDay()->toDateString()]);
     $this->job->intake->bike->update(['customer_id' => $other->id]);
     $this->put(route('jobs.payments.update', [$this->job, $invoice->payments()->sole()]), $this->correction)->assertSessionHasNoErrors();
-    expect((float) $this->opening->fresh()->due_amount)->toBe(2500.0)->and((float) $otherOpening->fresh()->due_amount)->toBe(2000.0)
+    expect((float) $this->opening->fresh()->due_amount)->toBe(0.0)->and((float) $otherOpening->fresh()->due_amount)->toBe(2000.0)
         ->and($otherOpening->payments()->count())->toBe(0);
 });
 

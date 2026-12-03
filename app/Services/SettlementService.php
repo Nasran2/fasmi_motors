@@ -101,14 +101,14 @@ class SettlementService
         return round(array_sum(array_column($rows, 'amount')), 2);
     }
 
-    public function receive(Invoice $invoice, array $row, $date = null, ?Cheque $cheque = null, bool $allowCashChange = false): Payment
+    public function receive(Invoice $invoice, array $row, $date = null, ?Cheque $cheque = null, bool $allowCashChange = false, bool $changeOnly = false): Payment
     {
-        return DB::transaction(function () use ($invoice, $row, $date, $cheque, $allowCashChange) {
+        return DB::transaction(function () use ($invoice, $row, $date, $cheque, $allowCashChange, $changeOnly) {
             $invoice = Invoice::lockForUpdate()->findOrFail($invoice->id);
             $received = round((float) $row['amount'], 2);
             $change = 0;
             if ($allowCashChange && $row['method'] === 'Cash' && $received > 0) {
-                $row['amount'] = min($received, max(0, round((float) $invoice->due_amount, 2)));
+                $row['amount'] = $changeOnly ? 0 : min($received, max(0, round((float) $invoice->due_amount, 2)));
                 $change = round($received - $row['amount'], 2);
             }
             if ($change <= 0 || (float) $row['amount'] > 0) {

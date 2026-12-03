@@ -146,7 +146,7 @@ class JobAdvanceService
             $ids = $ids->merge(PreviousCustomerBalance::forJob($job, $invoice)->pluck('invoice_id'));
         }
         $invoices = Invoice::whereIn('id', $ids)->where('status', '!=', 'Cancelled')->where('invoice_type', '!=', 'Quotation')->orderBy('id')->lockForUpdate()->get()
-            ->sortBy(fn ($bill) => ($bill->id === $invoice->id ? '0' : '1').$bill->created_at->format('Y-m-d H:i:s').sprintf('%020d', $bill->id))->values();
+            ->sortBy(fn ($bill) => $bill->bill_date->format('Y-m-d H:i:s').sprintf('%020d', $bill->id))->values();
         if (round((float) $advances->where('method', '!=', 'Cash')->sum('amount'), 2) > round((float) $invoices->sum('due_amount'), 2)) {
             throw ValidationException::withMessages(['advance_amount' => 'Non-cash advances exceed the available current and selected old balances. Review the advances before billing.']);
         }

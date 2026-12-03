@@ -65,6 +65,7 @@
         .item-name { color: #13233a; font-weight: 700; }
         .item-detail { margin-top: 3px; color: #7b8ba1; font-size: 9px; }
         .summary-wrap { margin-top: 16px; page-break-inside: avoid; }
+        .closing-with-mileage { page-break-inside: avoid; }
         .closing { margin-top: 16px; table-layout: fixed; page-break-inside: avoid; }
         .closing > tbody > tr > td { width: 50%; vertical-align: top; }
         .closing .document-notes { padding-right: 16px; }
@@ -87,6 +88,14 @@
         .note-box p { margin: 0; color: #4e5e73; white-space: pre-line; }
         .terms { margin-top: 13px; padding: 9px 12px; border: 1px solid #dce3eb; border-radius: 4px; color: #40516b; font-size: 12px; page-break-inside: avoid; }
         .terms strong { color: #22344e; }
+        .mileage-highlight { margin-top: 18px; border: 2px solid #d91e2b; border-radius: 4px; overflow: hidden; page-break-inside: avoid; }
+        .mileage-highlight table { table-layout: fixed; }
+        .mileage-highlight td { width: 50%; padding: 12px 16px; vertical-align: top; }
+        .mileage-highlight .mileage-current { background: #f0f3f8; color: #0b1d36; }
+        .mileage-highlight .mileage-next { background: #fff0f1; color: #a91d2c; }
+        .mileage-highlight td + td { border-left: 4px solid #fff; }
+        .mileage-label { display: block; font-size: 11px; font-weight: 700; }
+        .mileage-value { display: block; margin-top: 4px; font-size: 21px; line-height: 1.2; font-weight: 700; }
         .signature { width: 42%; margin: 44px 0 0 auto; padding-top: 7px; border-top: 1px solid #a8b4c2; color: #64748b; font-size: 9px; text-align: center; page-break-inside: avoid; }
         .document-footer-screen { margin-top: auto; padding-top: 24px; }
         .document-footer-print { display: none; }
@@ -212,6 +221,10 @@
         .note-box { font-size: 11px; padding: 6px 10px; margin-top: 8px; }
         .terms { font-size: 10px; margin-top: 8px; padding: 6px 9px; }
         .note-title { font-size: 11px; }
+        .mileage-highlight { margin-top: 10px; }
+        .mileage-highlight td { padding: 8px 10px; }
+        .mileage-label { font-size: 9px; }
+        .mileage-value { font-size: 16px; margin-top: 3px; }
         .footer { font-size: 9px; }
         .pdf .document-footer-print { bottom: -12mm; }
         .pdf .top-rule { margin-bottom: 10px; }
@@ -252,7 +265,7 @@
                 @if($invoice->status === 'Cancelled')
                     <tr><td>Status</td><td style="color: #dc2626; font-weight: 700;">Cancelled</td></tr>
                 @elseif(!$isQuotation)
-                    @if((float) $summaryPaid > 0 || (float) $summaryHold > 0 || $invoice->status === 'Paid')
+                    @if((float) $summaryPaid > 0 || (float) $summaryHold > 0 || $invoice->status === 'Paid' || $excludedPaymentAllocation > 0)
                         <tr><td>Status</td><td>{{ $summaryStatus }}</td></tr>
                     @endif
                 @endif
@@ -274,7 +287,6 @@
             @if($invoice->jobCard?->number)<div class="detail-line muted">Job {{ $invoice->jobCard->number }}</div>@elseif($invoice->store?->name)<div class="detail-line muted">{{ $invoice->store->name }}</div>@endif
             @if(($business['show_bike_invoice'] ?? '1') !== '0' && $documentBike)<div class="detail-line muted">{{ collect([$documentBike->brand, $documentBike->model, $documentBike->color])->filter()->implode(' · ') }}</div>@endif
             @if(($business['show_technician_invoice'] ?? '1') !== '0' && $invoice->jobCard?->technician?->name)<div class="detail-line muted">Technician: {{ $invoice->jobCard->technician->name }}</div>@endif
-            @include('invoices.partials.mileage', ['mileageClass' => 'detail-line muted'])
         </td>
     </tr></table>
     <table class="items">
@@ -288,14 +300,14 @@
         </tbody>
     </table>
     @if($showPreviousBalance && $previousBalances->isNotEmpty())
-        <p class="eyebrow" style="margin-top:16px">Previous unpaid bills</p>
+        <p class="eyebrow" style="margin-top:16px">Customer bills</p>
         <table class="items">
-            <thead><tr><th style="width:45%">Job / Bill</th><th style="width:25%">Date</th><th class="num" style="width:30%">Balance (LKR)</th></tr></thead>
-            <tbody>@foreach($previousBalances as $balance)<tr><td>{{ $balance['reference'] }}</td><td>{{ $balance['date'] }}</td><td class="num">{{ number_format($balance['amount'],2) }}</td></tr>@endforeach</tbody>
+            <thead><tr><th style="width:30%">Job / Bill</th><th style="width:18%">Bike</th><th style="width:19%">Date</th><th style="width:15%">Status</th><th class="num" style="width:18%">Due (LKR)</th></tr></thead>
+            <tbody>@foreach($previousBalances as $balance)<tr><td>{{ $balance['reference'] }}@if($balance['invoice_number'] !== $balance['reference'])<div class="item-detail">{{ $balance['invoice_number'] }}</div>@endif</td><td>{{ $balance['bike_number'] }}</td><td>{{ $balance['date'] }}</td><td>{{ $balance['status'] }}</td><td class="num">{{ number_format($balance['amount'],2) }}</td></tr>@endforeach</tbody>
         </table>
     @endif
     @php($compactClosing = $format !== '80mm' && mb_strlen($wording['introText'].$wording['customerNote'].$wording['terms']) <= 600)
-    @if($compactClosing)<table class="closing"><tr><td class="document-notes">@include('invoices.partials.notes')</td><td>@endif
+    @if($compactClosing)<div class="closing-with-mileage"><table class="closing"><tr><td class="document-notes">@include('invoices.partials.notes')</td><td>@endif
     <div class="summary-wrap"><table class="summary {{ $showPreviousBalance ? 'previous-balance' : '' }}">
         <tr><td>Subtotal</td><td>Rs. {{ number_format((float) $invoice->subtotal, 2) }}</td></tr>
         @if((float) $invoice->discount > 0)<tr><td>Discount</td><td>- Rs. {{ number_format((float) $invoice->discount, 2) }}</td></tr>@endif
@@ -307,12 +319,13 @@
             <tr class="grand"><td>Grand Total</td><td>Rs. {{ number_format($grandTotal,2) }}</td></tr>
         @endif
         @unless($isQuotation)
-            @if((float) $summaryPaid > 0 || (float) $summaryHold > 0 || $invoice->status === 'Paid')
+            @if((float) $summaryPaid > 0 || (float) $summaryHold > 0 || $invoice->status === 'Paid' || $excludedPaymentAllocation > 0)
                 <tr><td>Paid</td><td>Rs. {{ number_format((float) $summaryPaid, 2) }}</td></tr>
-                @if($summaryChange > 0)
+                @if($summaryChange > 0 || $excludedPaymentAllocation > 0)
                 <tr><td>Amount received</td><td>Rs. {{ number_format($summaryReceived, 2) }}</td></tr>
                 <tr><td>Change to return</td><td>Rs. {{ number_format($summaryChange, 2) }}</td></tr>
                 @endif
+                @if($excludedPaymentAllocation > 0)<tr><td>Allocated to bills not included</td><td>Rs. {{ number_format($excludedPaymentAllocation, 2) }}</td></tr>@endif
                 @if((float) $summaryHold > 0)<tr><td>Cheque Hold</td><td>Rs. {{ number_format((float) $summaryHold, 2) }}</td></tr>@endif
                 @if($showDueAmounts)<tr class="balance"><td>{{ $showPreviousBalance ? 'Current bill due' : 'Balance due' }}</td><td>Rs. {{ number_format((float) $invoice->due_amount, 2) }}</td></tr>@endif
             @endif
@@ -320,6 +333,8 @@
         @endunless
     </table></div>
     @if($compactClosing)</td></tr></table>@else @include('invoices.partials.notes') @endif
+    @include('invoices.partials.mileage')
+    @if($compactClosing)</div>@endif
     @if($business['invoice_signature_text'] ?? null)<div class="signature">{{ $business['invoice_signature_text'] }}</div>@endif
     <div class="document-footer-screen">@include('invoices.partials.footer')</div>
 </main>

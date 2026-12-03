@@ -25,15 +25,27 @@ class JobDuePaymentController extends Controller
         $data = $request->validate([
             'include_previous_balance' => ['sometimes', 'required', 'boolean'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'invoice_ids' => ['required', 'array', 'min:1'],
+            'invoice_ids' => ['sometimes', 'array'],
+            'bill_allocations' => ['sometimes', 'array', 'max:1000'],
+            'bill_allocations.*' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
             'invoice_ids.*' => ['required', 'integer', 'distinct', Rule::in($allowedIds->all())],
         ]);
         $rows = app(SettlementService::class)->rows($request->all());
-        if (! ($data['include_previous_balance'] ?? true) && collect($data['invoice_ids'])->contains(fn ($id) => (int) $id !== $invoice?->id)) {
+        if (! $rows) {
+            throw ValidationException::withMessages(['amount' => 'Enter a positive payment amount.']);
+        }
+        $invoiceIds = empty($data['invoice_ids']) ? null : $data['invoice_ids'];
+        if (! ($data['include_previous_balance'] ?? true) && collect($invoiceIds ?? [])->contains(fn ($id) => (int) $id !== $invoice?->id)) {
             throw ValidationException::withMessages(['invoice_ids' => 'Enable old balances to pay an earlier bill.']);
         }
-        $primary = $invoice ?? Invoice::findOrFail($data['invoice_ids'][0]);
-        app(JobPaymentAllocationService::class)->receive($job, $primary, $rows, $data['paid_at'], invoiceIds: $data['invoice_ids'], oldestFirst: true);
+        if (! ($data['include_previous_balance'] ?? true) && (! $invoice || (float) $invoice->due_amount <= 0)) {
+            throw ValidationException::withMessages(['amount' => 'This bill is already paid. Include other customer bills to collect their dues.']);
+        }
+        if ($allowedIds->isEmpty()) {
+            throw ValidationException::withMessages(['amount' => 'This customer has no payable bills.']);
+        }
+        $primary = $invoice ?? Invoice::findOrFail(($invoiceIds ?? $allowedIds->all())[0] ?? 0);
+        app(JobPaymentAllocationService::class)->receive($job, $primary, $rows, $data['paid_at'], includePrevious: (bool) ($data['include_previous_balance'] ?? true), invoiceIds: $invoiceIds, oldestFirst: true, allocations: $data['bill_allocations'] ?? null);
 
         return back()->with('success', 'Payment saved against the selected bills. Cheques remain on hold until cleared.');
     }

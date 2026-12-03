@@ -1,6 +1,6 @@
 @props(['accounts', 'customerMode' => false, 'selectBills' => false, 'defaultCashReceivingAccount' => ''])
 <dialog id="due-payment-dialog" class="m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl" aria-labelledby="due-payment-title">
-    <form method="POST" id="due-payment-form" class="p-6" @if($selectBills) x-data="dueBillSelection()" @payment-bills-selected="loadBills($event.detail.bills, $event.detail.hasJob)" @submit="if (!selectedBills().length) $event.preventDefault()" @endif>
+    <form method="POST" id="due-payment-form" class="p-6" @if($selectBills) x-data="dueBillSelection()" @payment-bills-selected="loadBills($event.detail.bills, $event.detail.hasJob)" @endif>
         @csrf<x-submission-token/>
         <div class="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
@@ -21,18 +21,21 @@
             </div>
             <div class="max-h-52 overflow-y-auto divide-y divide-slate-100">
                 <template x-for="bill in bills" :key="bill.invoice_id">
-                    <label class="flex cursor-pointer items-center justify-between gap-3 p-3">
+                    <div class="p-3"><label class="flex cursor-pointer items-center justify-between gap-3">
                         <div class="flex items-center gap-3">
                             <input type="checkbox" name="invoice_ids[]" :value="bill.invoice_id" x-model="selectedIds" :disabled="hasJob && !includePrevious && !bill.is_current" @change="$nextTick(() => updateDue())">
-                            <div><span class="block text-sm font-bold" x-text="bill.reference"></span><span class="block text-xs text-slate-500" x-text="(bill.invoice_number !== bill.reference ? bill.invoice_number + ' · ' : '') + bill.date"></span><span class="block text-xs text-slate-500" x-text="bill.status"></span></div>
+                            <div><span class="block text-sm font-bold" x-text="bill.reference"></span><span class="block text-xs text-slate-500" x-text="(bill.invoice_number !== bill.reference ? bill.invoice_number + ' · ' : '') + bill.date"></span><span class="block text-xs font-semibold" x-text="'Bike: ' + (bill.bike_number || '—')"></span><span class="block text-xs text-slate-500" x-text="bill.status"></span></div>
                         </div>
                         <span class="shrink-0 text-sm font-bold text-red-600" x-text="money(bill.amount)"></span>
                     </label>
+                    <label x-show="exactAllocation && isSelected(bill)" x-cloak class="mt-2 block"><span class="label">Pay this bill (LKR)</span><input type="number" min="0" step=".01" :max="bill.amount" :name="'bill_allocations[' + bill.invoice_id + ']'" x-model="billAmounts[bill.invoice_id]" :disabled="!exactAllocation || !isSelected(bill)" @input="$nextTick(() => updateDue())" class="field" placeholder="0.00" :aria-label="'Payment amount for ' + bill.invoice_number"></label>
+                    </div>
                 </template>
             </div>
         </div>
-        <p class="mt-2 text-xs text-slate-500">Payments apply to selected bills only, oldest first. Remaining Due below is for the selected bills.</p>
-        <p x-show="!selectedBills().length" x-cloak class="mt-2 text-xs font-bold text-red-600">Select at least one bill to continue.</p>
+        <label x-show="hasJob" x-cloak class="mt-3 flex items-start gap-2 text-sm font-bold"><input type="checkbox" x-model="exactAllocation" @change="updateDue()" class="mt-1 size-4 accent-red-600"><span>Choose payment amounts for each bill</span></label>
+        <p class="mt-2 text-xs text-slate-500">Without exact amounts, payments cover the oldest selected bill first. If no bills are selected, all payable bills are covered oldest first.</p>
+        <p x-show="exactAllocation" x-cloak class="mt-2 text-xs text-slate-500">Enter 0 to skip a bill. Allocations must be covered by the received payment. Only excess cash can be returned as change.</p>
         @endif
         <div class="mt-4 grid items-center gap-4 sm:grid-cols-2">
             <div class="rounded-xl border border-red-100 bg-red-50 p-4">
@@ -47,7 +50,7 @@
         <details class="mt-4"><summary class="cursor-pointer text-xs font-semibold text-slate-500">Add a note (optional)</summary><label class="mt-2 block"><span class="label">Note</span><textarea name="note" rows="2" maxlength="500" class="field"></textarea></label></details>
         <div class="mt-5 flex justify-end gap-2">
             <button type="button" onclick="document.getElementById('due-payment-dialog').close()" class="btn-secondary">Cancel</button>
-            <button class="btn-primary" @if($selectBills) :disabled="!selectedBills().length" @endif>Save Payment</button>
+            <button class="btn-primary" @if($selectBills) :disabled="!effectiveBills().length" @endif>Save Payment</button>
         </div>
     </form>
 </dialog>
@@ -55,18 +58,20 @@
 @if($selectBills)
 function dueBillSelection() {
     return {
-        bills: [], selectedIds: [], includePrevious: true, hasJob: false,
+        bills: [], selectedIds: [], billAmounts: {}, exactAllocation: false, includePrevious: true, hasJob: false,
         money(value) { return 'Rs. ' + Number(value).toLocaleString('en-LK', {minimumFractionDigits: 2, maximumFractionDigits: 2}); },
         selectedBills() { return this.bills.filter(bill => this.selectedIds.map(Number).includes(Number(bill.invoice_id))); },
-        selectedTotal() { return Math.round(this.selectedBills().reduce((total, bill) => total + Number(bill.amount), 0) * 100) / 100; },
-        loadBills(bills, hasJob = false) { this.bills = bills; this.hasJob = hasJob; this.includePrevious = true; this.selectAll(true); },
+        isSelected(bill) { return this.selectedIds.map(Number).includes(Number(bill.invoice_id)); },
+        effectiveBills() { return this.selectedBills().length ? this.selectedBills() : this.bills.filter(bill => !this.hasJob || this.includePrevious || bill.is_current); },
+        selectedTotal() { return Math.round(this.effectiveBills().reduce((total, bill) => total + Number(this.exactAllocation && this.selectedBills().length ? (this.billAmounts[bill.invoice_id] || 0) : bill.amount), 0) * 100) / 100; },
+        loadBills(bills, hasJob = false) { this.bills = bills.filter(bill => Number(bill.amount) > 0); this.billAmounts = {}; this.exactAllocation = false; this.hasJob = hasJob; this.includePrevious = true; this.selectAll(true); },
         selectAll(checked) { this.selectedIds = checked ? this.bills.filter(bill => !this.hasJob || this.includePrevious || bill.is_current).map(bill => String(bill.invoice_id)) : []; this.updateDue(); },
         togglePrevious() { this.selectedIds = this.selectedIds.filter(id => this.bills.find(bill => String(bill.invoice_id) === String(id))?.is_current); if (this.includePrevious) this.selectedIds.push(...this.bills.filter(bill => !bill.is_current).map(bill => String(bill.invoice_id))); this.updateDue(); },
         updateDue() {
             this.$el.closest('form').dispatchEvent(new CustomEvent('payment-due-selected', {bubbles: true, detail: {
                 due: this.selectedTotal(),
-                paid: this.selectedBills().reduce((total, bill) => total + Number(bill.paid), 0),
-                hold: this.selectedBills().reduce((total, bill) => total + Number(bill.hold), 0)
+                paid: this.effectiveBills().reduce((total, bill) => total + Number(bill.paid), 0),
+                hold: this.effectiveBills().reduce((total, bill) => total + Number(bill.hold), 0)
             }}));
         }
     };

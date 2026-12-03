@@ -108,10 +108,10 @@ final class InvoiceDocument
             }
         }
 
-        $showPreviousBalance = ! $isQuotation && (bool) $invoice->jobCard?->show_previous_balance_on_bill;
-        $previousBalances = $showPreviousBalance ? PreviousCustomerBalance::forJob($invoice->jobCard, $invoice) : collect();
+        $showPreviousBalance = ! $isQuotation && ($invoice->jobCard ? (bool) $invoice->jobCard->show_previous_balance_on_bill : (bool) $invoice->customer_id);
+        $previousBalances = $showPreviousBalance ? PreviousCustomerBalance::forInvoice($invoice, includeSettled: true) : collect();
         $previousBalance = PreviousCustomerBalance::total($previousBalances);
-        $paymentSummary = $showPreviousBalance ? JobPaymentSummary::data($invoice->jobCard, $invoice) : null;
+        $paymentSummary = $showPreviousBalance && $invoice->jobCard ? JobPaymentSummary::data($invoice->jobCard, $invoice, selectedOnly: true) : null;
         $previousBalance = $paymentSummary['previousBalance'] ?? $previousBalance;
 
         return [
@@ -136,8 +136,9 @@ final class InvoiceDocument
             'summaryHold' => $paymentSummary['hold'] ?? (float) $invoice->hold_amount,
             'summaryReceived' => $paymentSummary['received'] ?? $invoice->received_amount,
             'summaryChange' => $paymentSummary['change'] ?? $invoice->change_amount,
-            'previousBalanceLabel' => ($paymentSummary['previousBalance'] ?? 0) > ($paymentSummary['previousDue'] ?? 0) ? 'Earlier balances included' : 'Earlier unpaid balances',
-            'summaryStatus' => $paymentSummary && $invoice->status !== 'Cancelled' ? ($paymentSummary['hold'] > 0 ? ($paymentSummary['due'] > 0 ? 'Partially Paid / Hold' : 'Hold') : ($paymentSummary['due'] <= 0 ? 'Paid' : ($paymentSummary['paid'] > 0 ? 'Partially Paid' : 'Unpaid'))) : $invoice->status,
+            'excludedPaymentAllocation' => $paymentSummary['excludedApplied'] ?? 0,
+            'previousBalanceLabel' => ($paymentSummary['previousBalance'] ?? 0) > ($paymentSummary['previousDue'] ?? 0) ? 'Customer balances included' : 'Other unpaid bills',
+            'summaryStatus' => $invoice->status,
         ];
     }
 

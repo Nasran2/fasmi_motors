@@ -45,8 +45,8 @@ test('previous balance preference defaults on and saves on both editable and bil
         ->assertSessionHasNoErrors();
     expect($this->job->fresh()->show_previous_balance_on_bill)->toBeFalse()
         ->and((float) $invoice->fresh()->total)->toBe(5500.0)
-        ->and((float) $invoice->fresh()->due_amount)->toBe(5000.0)
-        ->and((float) $this->previous->fresh()->due_amount)->toBe(10150.0);
+        ->and((float) $invoice->fresh()->due_amount)->toBe(5500.0)
+        ->and((float) $this->previous->fresh()->due_amount)->toBe(9650.0);
 });
 
 test('selected previous balances show dated jobs and correct totals in every bill format', function () {
@@ -56,10 +56,10 @@ test('selected previous balances show dated jobs and correct totals in every bil
     $data = InvoiceDocument::data($invoice);
     expect($data['previousBalance'])->toBe(10150.0)
         ->and($data['grandTotal'])->toBe(15650.0)->and($data['totalBalanceDue'])->toBe(15150.0)
-        ->and((float) $invoice->total)->toBe(5500.0)->and((float) $invoice->due_amount)->toBe(5000.0);
+        ->and((float) $invoice->total)->toBe(5500.0)->and((float) $invoice->due_amount)->toBe(5500.0);
     foreach (['a4', 'a5', '80mm'] as $format) {
         $this->get(route('invoices.public', ['token' => $invoice->public_token, 'format' => $format]))
-            ->assertOk()->assertSeeText('Earlier unpaid balances')->assertSeeText('Grand Total')
+            ->assertOk()->assertSeeText('Customer balances included')->assertSeeText('Grand Total')
             ->assertSeeText('JOB-OLD-DATED')->assertSeeText('15 Sep 2026')
             ->assertSeeText('15,650.00')->assertSeeText('15,150.00');
         $this->get(route('invoices.public.pdf', ['token' => $invoice->public_token, 'format' => $format]))
@@ -69,26 +69,26 @@ test('selected previous balances show dated jobs and correct totals in every bil
         ->assertSessionHasNoErrors();
     foreach (['a4', '80mm'] as $format) {
         $this->get(route('invoices.public', ['token' => $invoice->public_token, 'format' => $format]))
-            ->assertOk()->assertDontSeeText('Earlier unpaid balances')->assertDontSeeText('Grand Total')
+            ->assertOk()->assertDontSeeText('Customer balances included')->assertDontSeeText('Grand Total')
             ->assertDontSeeText('JOB-OLD-DATED')->assertDontSeeText('15 Sep 2026')->assertSeeText('5,500.00');
     }
 });
 
-test('new invoice printing hides only total balance due while later viewing still shows it', function () {
+test('new invoice printing includes total balance due while explicit presentation choices remain supported', function () {
     $this->post(route('jobs.invoice', $this->job), ['paid_amount' => 500, 'payment_method' => 'Cash'])
         ->assertSessionHasNoErrors();
     $invoice = $this->job->fresh()->invoice;
     $this->get(route('jobs.show', $this->job))->assertOk()
-        ->assertSee(route('invoices.public.pdf', ['token' => $invoice->public_token, 'hide_total_balance_due' => 1]))
-        ->assertSee('format=${format}&hide_total_balance_due=1', false)
+        ->assertSee(route('invoices.public.pdf', ['token' => $invoice->public_token, 'hide_total_balance_due' => 0]))
+        ->assertSee('format=${format}&hide_total_balance_due=0', false)
         ->assertSee(route('invoices.public', $invoice->public_token));
 
     foreach (['a4', 'a5', '80mm'] as $format) {
         $response = $this->get(route('invoices.public', [
             'token' => $invoice->public_token, 'format' => $format, 'hide_total_balance_due' => 1,
         ]))->assertOk()->assertDontSeeText('Total balance due')
-            ->assertSeeText('Earlier unpaid balances')->assertSeeText('Grand Total')
-            ->assertSeeText('JOB-OLD-DATED')->assertSeeText('15,650.00')->assertSeeText('5,000.00')
+            ->assertSeeText('Customer balances included')->assertSeeText('Grand Total')
+            ->assertSeeText('JOB-OLD-DATED')->assertSeeText('15,650.00')->assertSeeText('5,500.00')
             ->assertSee(route('invoices.public.pdf', [
                 'token' => $invoice->public_token, 'format' => $format, 'hide_total_balance_due' => 1,
             ]));
@@ -104,8 +104,8 @@ test('new invoice printing hides only total balance due while later viewing stil
             ->assertOk()->assertSeeText('Total balance due')->assertSeeText('15,150.00');
     }
     expect($this->job->fresh()->show_previous_balance_on_bill)->toBeTrue()
-        ->and((float) $invoice->fresh()->due_amount)->toBe(5000.0)
-        ->and((float) $this->previous->fresh()->due_amount)->toBe(10150.0);
+        ->and((float) $invoice->fresh()->due_amount)->toBe(5500.0)
+        ->and((float) $this->previous->fresh()->due_amount)->toBe(9650.0);
 });
 
 test('invoice settings hide current and combined due rows on regenerated job bills', function () {
@@ -118,7 +118,7 @@ test('invoice settings hide current and combined due rows on regenerated job bil
             ->assertSessionHasNoErrors();
         foreach (['a4', 'a5', '80mm'] as $format) {
             $response = $this->get(route('invoices.public', ['token' => $invoice->public_token, 'format' => $format]))
-                ->assertOk()->assertSeeText('Earlier unpaid balances')->assertSeeText('Grand Total')
+                ->assertOk()->assertSeeText('Customer balances included')->assertSeeText('Grand Total')
                 ->assertSeeText('JOB-OLD-DATED')->assertSeeText('15,650.00');
             $currentDueLabel = $format === '80mm' ? 'Balance due (this bill)' : 'Current bill due';
             if ($visible) {
@@ -134,42 +134,23 @@ test('invoice settings hide current and combined due rows on regenerated job bil
         // The existing first-print choice can still hide the combined due when the setting is on.
         expect(InvoiceDocument::data($invoice, showTotalBalanceDue: false)['showTotalBalanceDue'])->toBeFalse();
     }
-    expect((float) $invoice->fresh()->due_amount)->toBe(5000.0)
-        ->and((float) $this->previous->fresh()->due_amount)->toBe(10150.0)
+    expect((float) $invoice->fresh()->due_amount)->toBe(5500.0)
+        ->and((float) $this->previous->fresh()->due_amount)->toBe(9650.0)
         ->and($this->job->fresh()->show_previous_balance_on_bill)->toBeTrue();
 });
 
-test('previous balance excludes other customers shops quotations cancelled settled and later bills', function () {
-    $this->post(route('jobs.invoice', $this->job), ['paid_amount' => 0, 'payment_method' => 'Credit/Due', 'show_previous_balance_on_bill' => 1])
-        ->assertSessionHasNoErrors();
+test('customer bill balances exclude other customers shops quotations and cancelled bills but include later and settled bills', function () {
+    $this->post(route('jobs.invoice', $this->job), ['payments' => []])->assertSessionHasNoErrors();
     $invoice = $this->job->fresh()->invoice;
-    $otherCustomer = Customer::create(['name' => 'Other Customer', 'phone' => '0771234511', 'active' => true]);
-    foreach ([
-        ['status' => 'Cancelled'], ['invoice_type' => 'Quotation'], ['due_amount' => 0],
-        ['customer_id' => $otherCustomer->id], ['shop_type' => 'helmet'],
-        ['created_at' => $invoice->created_at->copy()->addDay()],
-        ['created_at' => $invoice->created_at, 'invoice_type' => 'Parts Sale'],
-    ] as $index => $overrides) {
-        Invoice::create(array_merge([
-            'number' => 'INV-EXCLUDED-'.$index, 'invoice_type' => 'Opening Due',
-            'customer_id' => $invoice->customer_id, 'subtotal' => 900, 'total' => 900, 'due_amount' => 900,
-            'status' => 'Unpaid', 'public_token' => Str::random(48), 'created_at' => '2026-09-17 10:00:00',
-            'created_by' => $this->user->id,
-        ], $overrides));
+    $other = Customer::create(['name' => 'Other Customer', 'phone' => '0771234511']);
+    foreach ([['status' => 'Cancelled'], ['invoice_type' => 'Quotation'], ['customer_id' => $other->id], ['shop_type' => 'helmet']] as $i => $values) {
+        Invoice::create(array_replace(['number' => 'INV-EXCLUDED-'.$i, 'invoice_type' => 'Parts Sale', 'customer_id' => $invoice->customer_id, 'subtotal' => 900, 'total' => 900, 'due_amount' => 900, 'status' => 'Unpaid', 'public_token' => Str::random(48), 'created_by' => auth()->id()], $values));
     }
-    $opening = Invoice::create([
-        'number' => 'INV-OPENING-BALANCE', 'invoice_type' => 'Opening Due', 'customer_id' => $invoice->customer_id,
-        'subtotal' => 0.15, 'total' => 0.15, 'due_amount' => 0.15, 'status' => 'Unpaid',
-        'public_token' => Str::random(48), 'created_at' => '2026-09-10 10:00:00', 'created_by' => $this->user->id,
-    ]);
-    // Public links must use the invoice's shop even when the visitor has another shop selected.
+    $later = Invoice::create(['number' => 'INV-LATER', 'invoice_type' => 'Parts Sale', 'customer_id' => $invoice->customer_id, 'subtotal' => 900, 'total' => 900, 'due_amount' => 900, 'status' => 'Unpaid', 'public_token' => Str::random(48), 'created_by' => auth()->id(), 'created_at' => $invoice->created_at->copy()->addDay()]);
     $this->withSession(['shop_mode' => 'helmet']);
-    $this->get(route('invoices.public', $invoice->public_token))->assertOk()
-        ->assertSeeText('15,650.15')->assertSeeText($opening->number)->assertSeeText('10 Sep 2026')
-        ->assertDontSeeText('INV-EXCLUDED');
+    $this->get(route('invoices.public', $invoice->public_token))->assertOk()->assertSeeText($later->number)->assertSeeText('16,550.00')->assertDontSeeText('INV-EXCLUDED');
     $this->previous->update(['paid_amount' => 12000, 'due_amount' => 0, 'status' => 'Paid']);
-    $this->get(route('invoices.public', $invoice->public_token))->assertOk()
-        ->assertSeeText('5,500.15')->assertDontSeeText('JOB-OLD-DATED');
+    $this->get(route('invoices.public', $invoice->public_token))->assertOk()->assertSeeText('6,400.00')->assertSeeText('JOB-OLD-DATED')->assertSeeText('Paid');
 });
 
 test('invalid preferences and failed invoice creation do not change the saved option', function () {
@@ -231,8 +212,8 @@ test('a forgotten balance can be added to an already billed job including on the
     }
     expect($this->job->fresh()->status)->toBe('Billed')
         ->and((float) $invoice->fresh()->total)->toBe(5500.0)
-        ->and((float) $invoice->fresh()->paid_amount)->toBe(500.0)
-        ->and((float) $invoice->fresh()->due_amount)->toBe(5000.0);
+        ->and((float) $invoice->fresh()->paid_amount)->toBe(0.0)
+        ->and((float) $invoice->fresh()->due_amount)->toBe(5500.0);
 });
 
 test('forgotten balances reject invalid amounts and dates without recording any debt', function ($amount, $date, $field) {
