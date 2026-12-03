@@ -26,6 +26,6 @@
         </div>
         @endforeach
     </div>
-    <p class="text-xs text-slate-600" data-main-breakdown hidden></p>
+    <div class="flex flex-wrap items-center gap-1.5 text-xs" data-main-breakdown hidden></div>
     <p class="text-sm font-bold" data-funding-total aria-live="polite"></p>
 </div>

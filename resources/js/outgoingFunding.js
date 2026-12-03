@@ -39,6 +39,18 @@ function refreshFunding(panel, force = false) {
     label.classList.toggle('text-red-600', allocated !== total);
     const breakdown = panel.querySelector('[data-main-breakdown]');
     if (breakdown) {
+        const pill = (text, cls) => {
+            const span = document.createElement('span');
+            span.className = `inline-flex items-center rounded-md border px-2 py-0.5 ${cls}`;
+            span.textContent = text;
+            return span;
+        };
+        const sep = text => {
+            const span = document.createElement('span');
+            span.className = 'font-bold text-slate-400';
+            span.textContent = text;
+            return span;
+        };
         const mainOption = rows[0]?.querySelector('[data-funding-source] option[value="main"]');
         const mainRows = rows.filter(row => ['main', 'main_cashier'].includes(row.querySelector('[data-funding-source]').value));
         const mainAmount = mainRows.reduce((sum, row) => sum + cents(row.querySelector('[data-funding-amount]').value), 0);
@@ -50,19 +62,40 @@ function refreshFunding(panel, force = false) {
             const totalCap = Math.max(0, cents(mainOption.dataset.totalBalance));
             breakdown.hidden = false;
             if (mainAmount === 0) {
-                breakdown.textContent = `Main available: Rs. ${money(openingCap)} opening balance + Rs. ${money(cashierCap)} today’s cashier = Rs. ${money(totalCap)}.`;
-                breakdown.classList.remove('text-red-600');
+                breakdown.replaceChildren(
+                    pill('Main available', 'border-slate-200 bg-white font-semibold text-slate-700'),
+                    pill(`Opening: Rs. ${money(openingCap)}`, 'border-blue-200 bg-blue-50 font-semibold text-blue-700'),
+                    sep('+'),
+                    pill(`Today’s cashier: Rs. ${money(cashierCap)}`, 'border-emerald-200 bg-emerald-50 font-semibold text-emerald-700'),
+                    sep('='),
+                    pill(`Total: Rs. ${money(totalCap)}`, 'border-slate-300 bg-slate-100 font-bold text-slate-900'),
+                );
             } else if (mainAmount > totalCap) {
-                breakdown.textContent = `Main Account has Rs. ${money(totalCap)} available (${money(openingCap)} opening + ${money(cashierCap)} today’s cashier). Short by Rs. ${money(mainAmount - totalCap)}.`;
-                breakdown.classList.add('text-red-600');
+                breakdown.replaceChildren(
+                    pill(`Main available: Rs. ${money(totalCap)} (Opening Rs. ${money(openingCap)} + Today’s cashier Rs. ${money(cashierCap)})`, 'border-red-200 bg-red-50 font-semibold text-red-700'),
+                    pill(`Short by Rs. ${money(mainAmount - totalCap)}`, 'border-red-300 bg-red-100 font-bold text-red-800'),
+                );
             } else {
-                breakdown.textContent = `Main deduction: Rs. ${money(fromOpening)} opening balance${fromCashier > 0 ? ` + Rs. ${money(fromCashier)} today’s cashier` : ''} · Today cashier out: Rs. ${money(fromCashier)}.`;
-                breakdown.classList.remove('text-red-600');
+                const parts = [
+                    pill('Main deduction', 'border-slate-200 bg-white font-semibold text-slate-700'),
+                    pill(`Opening balance: Rs. ${money(fromOpening)}`, 'border-blue-200 bg-blue-50 font-semibold text-blue-700'),
+                ];
+                if (fromCashier > 0) {
+                    parts.push(
+                        sep('+'),
+                        pill(`Today’s cashier: Rs. ${money(fromCashier)}`, 'border-amber-200 bg-amber-50 font-semibold text-amber-800'),
+                        pill(`Today cashier out: Rs. ${money(fromCashier)}`, 'border-rose-200 bg-rose-50 font-bold text-rose-700'),
+                    );
+                } else {
+                    parts.push(
+                        pill('Today cashier out: Rs. 0.00', 'border-emerald-200 bg-emerald-50 font-semibold text-emerald-700'),
+                    );
+                }
+                breakdown.replaceChildren(...parts);
             }
         } else {
             breakdown.hidden = true;
-            breakdown.textContent = '';
-            breakdown.classList.remove('text-red-600');
+            breakdown.replaceChildren();
         }
     }
     panel.dispatchEvent(new CustomEvent('outgoing-funding-change', {bubbles:true, detail:rows.map(row => ({source:row.querySelector('[data-funding-source]').value, amount:row.querySelector('[data-funding-amount]').value}))}));

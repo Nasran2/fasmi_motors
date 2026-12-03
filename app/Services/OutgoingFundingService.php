@@ -58,7 +58,7 @@ class OutgoingFundingService
         $balances = $this->balances($date);
         $unavailableReason = 'No open cashier for '.$selectedDate->format('d M Y');
 
-        return collect(self::SOURCES)->except('main_cashier')->map(function ($label, $source) use ($selectedDate, $balances, $open) {
+        return collect(self::SOURCES)->except('main_cashier')->map(function ($label, $source) use ($selectedDate, $balances, $open, $unavailableReason) {
             $resolvedLabel = $source === 'main'
                 ? ($open && ($balances['main_cashier'] ?? 0) > 0 ? 'Main Account — opening + today’s cash' : 'Main Account')
                 : ($selectedDate->isToday() ? $label : str_replace('today’s cash', $selectedDate->format('d M Y').' cash', $label));
