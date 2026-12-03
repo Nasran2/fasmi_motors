@@ -55,7 +55,11 @@ test('a fully paid older bill can collect a newer bill across another bike', fun
     $this->bills[0]->update(['paid_amount' => 100, 'due_amount' => 0, 'status' => 'Paid']);
     $this->post(route('jobs.dues.payment', $this->jobs[0]), ['paid_at' => today()->toDateString(), 'invoice_ids' => [$this->bills[1]->id], 'payments' => [array_replace($this->cash, ['amount' => 200])]])->assertSessionHasNoErrors();
     expect($this->bills[1]->fresh()->status)->toBe('Paid')->and($this->bills[0]->payments()->count())->toBe(0);
-    $this->get(route('invoices.public', $this->bills[0]->public_token))->assertOk()->assertSeeText('JOB-MULTI-1')->assertSeeText('BIKE-TWO')->assertSeeText('Paid')->assertSeeText('300.00');
+    $this->get(route('invoices.public', $this->bills[0]->public_token))->assertOk()
+        ->assertDontSeeText('JOB-MULTI-1')
+        ->assertSeeText('JOB-MULTI-2')
+        ->assertSeeText('Paid')
+        ->assertSeeText('300.00');
 });
 
 test('per bill inclusion choices persist on old bills without hiding debts from other bills', function () {

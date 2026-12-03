@@ -139,7 +139,7 @@ test('invoice settings hide current and combined due rows on regenerated job bil
         ->and($this->job->fresh()->show_previous_balance_on_bill)->toBeTrue();
 });
 
-test('customer bill balances exclude other customers shops quotations and cancelled bills but include later and settled bills', function () {
+test('customer bill balances exclude other customers shops quotations and cancelled or zero-due bills', function () {
     $this->post(route('jobs.invoice', $this->job), ['payments' => []])->assertSessionHasNoErrors();
     $invoice = $this->job->fresh()->invoice;
     $other = Customer::create(['name' => 'Other Customer', 'phone' => '0771234511']);
@@ -150,7 +150,7 @@ test('customer bill balances exclude other customers shops quotations and cancel
     $this->withSession(['shop_mode' => 'helmet']);
     $this->get(route('invoices.public', $invoice->public_token))->assertOk()->assertSeeText($later->number)->assertSeeText('16,550.00')->assertDontSeeText('INV-EXCLUDED');
     $this->previous->update(['paid_amount' => 12000, 'due_amount' => 0, 'status' => 'Paid']);
-    $this->get(route('invoices.public', $invoice->public_token))->assertOk()->assertSeeText('6,400.00')->assertSeeText('JOB-OLD-DATED')->assertSeeText('Paid');
+    $this->get(route('invoices.public', $invoice->public_token))->assertOk()->assertSeeText('6,400.00')->assertSeeText($later->number)->assertDontSeeText('JOB-OLD-DATED');
 });
 
 test('invalid preferences and failed invoice creation do not change the saved option', function () {

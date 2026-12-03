@@ -109,10 +109,13 @@ final class InvoiceDocument
         }
 
         $showPreviousBalance = ! $isQuotation && ($invoice->jobCard ? (bool) $invoice->jobCard->show_previous_balance_on_bill : (bool) $invoice->customer_id);
-        $previousBalances = $showPreviousBalance ? PreviousCustomerBalance::forInvoice($invoice, includeSettled: true) : collect();
+        $previousBalances = $showPreviousBalance
+            ? PreviousCustomerBalance::forInvoice($invoice)->filter(fn ($balance) => round((float) ($balance['amount'] ?? 0), 2) > 0)->values()
+            : collect();
         $previousBalance = PreviousCustomerBalance::total($previousBalances);
         $paymentSummary = $showPreviousBalance && $invoice->jobCard ? JobPaymentSummary::data($invoice->jobCard, $invoice, selectedOnly: true) : null;
         $previousBalance = $paymentSummary['previousBalance'] ?? $previousBalance;
+        $showPreviousBalance = $showPreviousBalance && ($previousBalances->isNotEmpty() || $previousBalance > 0);
 
         return [
             'invoice' => $invoice,
