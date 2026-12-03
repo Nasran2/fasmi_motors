@@ -21,8 +21,9 @@ class StockAdjustmentService
             $base = (float) $stock->quantity;
             $quantity = round((float) $item['quantity'], 2);
             $effect = $this->effect($direction, $quantity, $base);
+            $detailChanges = $this->details($product, $item);
             $priceChanges = $this->prices($product, $item);
-            if ($effect === 0.0 && ! $priceChanges) {
+            if ($effect === 0.0 && ! $priceChanges && ! $detailChanges) {
                 return null;
             }
 
@@ -80,6 +81,18 @@ class StockAdjustmentService
     {
         return StoreStock::where('store_id', $storeId)->where('product_id', $productId)->lockForUpdate()
             ->firstOrCreate(['store_id' => $storeId, 'product_id' => $productId], ['quantity' => 0]);
+    }
+
+    private function details(Product $product, array $data): bool
+    {
+        $fields = ['name', 'brand', 'unit', 'supplier_id', 'model_compatibility', 'barcode', 'rack_number', 'minimum_stock', 'reorder_level'];
+        $product->fill(array_intersect_key($data, array_flip($fields)));
+        $changed = $product->isDirty();
+        if ($changed) {
+            $product->save();
+        }
+
+        return $changed;
     }
 
     private function prices(Product $product, array $data): bool

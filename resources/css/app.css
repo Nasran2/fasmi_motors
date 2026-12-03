@@ -776,3 +776,50 @@ input[readonly]:not([data-flux-control]) {
         font-size: 1rem !important;
     }
 }
+
+/* Product entry and adjustment editors share touch-sized, responsive controls. */
+.product-workspace .field, .product-dialog .field { min-height: 46px; }
+.product-workspace input::placeholder, .product-dialog input::placeholder { color: #94a3b8; opacity: 1; }
+.product-fields label, .product-fields .tom-select, .product-dialog label { min-width: 0; }
+.product-dialog {
+    margin: auto;
+    width: min(720px, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    padding: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 20px;
+    background: #f8fafc;
+    color: #0f172a;
+    box-shadow: 0 24px 80px #0f172a33;
+}
+.product-dialog-wide { width: min(1100px, calc(100vw - 2rem)); }
+.product-dialog::backdrop { background: #0f172a99; backdrop-filter: blur(3px); }
+.product-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px; background: white; border-bottom: 1px solid #e2e8f0; }
+.product-dialog .panel { box-shadow: none; }
+.product-dialog .ts-dropdown { z-index: 20; }
+@media (max-width: 1023px) {
+    .adjustment-lines { border: 0; overflow: visible; background: transparent; box-shadow: none; }
+    .adjustment-lines table, .adjustment-lines tbody { display: block; width: 100%; min-width: 0; }
+    .adjustment-lines thead { display: none; }
+    .adjustment-lines .adj-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; padding: 16px; border: 1px solid #e2e8f0; border-radius: 16px; background: white; }
+    .adjustment-lines .adj-row td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; }
+    .adjustment-lines .adj-row td:first-child { grid-column: 1 / -1; }
+    .adjustment-lines .adj-row td::before { display: block; content: attr(data-label); margin-bottom: 6px; color: #64748b; font-size: 12px; font-weight: 700; }
+    .adjustment-lines .adj-row td:last-child { display: flex; align-items: end; justify-content: end; }
+    .adjustment-lines .adj-row td:last-child::before { display: none; }
+    .adjustment-lines #empty-row { display: block; }
+    .adjustment-lines #empty-row[hidden] { display: none; }
+    .adjustment-lines #empty-row td { display: block; white-space: normal; }
+}
+@media (max-width: 639px) {
+    .product-dialog, .product-dialog-wide { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); border-radius: 16px; }
+    .product-dialog-header { padding: 16px; }
+    .product-workspace .field, .product-dialog .field { font-size: 16px; }
+    .product-form-actions > * { flex: 1 1 auto; justify-content: center; }
+    #edit-adjustment-form .grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+    .product-workspace .search-dropdown .ts-control input,
+    .product-dialog .search-dropdown .ts-control input { font-size: 16px !important; }
+}

@@ -131,7 +131,7 @@ test('stock transfer adjustment and damage workflows update real balances', func
         ->and((float) StoreStock::where(['store_id' => $from->id, 'product_id' => $secondProduct->id])->value('quantity'))->toBe(8.0)
         ->and((float) StoreStock::where(['store_id' => $to->id, 'product_id' => $secondProduct->id])->value('quantity'))->toBe(4.0);
 
-    $this->actingAs($user)->post(route('products.adjustments.store'), ['store_id' => $from->id, 'product_id' => $product->id, 'direction' => 'increase', 'quantity' => 3, 'note' => 'Verified stock count'])->assertSessionHasNoErrors();
+    $this->actingAs($user)->post(route('products.adjustments.store'), ['store_id' => $from->id, 'direction' => 'increase', 'products' => [['id' => $product->id, 'quantity' => 3]], 'note' => 'Verified stock count'])->assertSessionHasNoErrors();
     $this->actingAs($user)->post(route('products.damages.store'), [
         'store_id' => $from->id, 'type' => 'Damage', 'reported_at' => now()->toDateString(), 'reason' => 'Damaged during handling',
         'items' => [
@@ -156,5 +156,5 @@ test('job card spare part selector is searchable by product details', function (
     Product::create(['code' => 'SEARCH-SKU-1', 'barcode' => '99887766', 'name' => 'Searchable Part', 'cost_price' => 10, 'selling_price' => 20, 'unit' => 'pcs', 'active' => true]);
 
     $this->actingAs($user)->get(route('jobs.show', $job))
-        ->assertOk()->assertSee('Type product name, SKU or barcode…')->assertSee('Searchable Part — SEARCH-SKU-1 — 99887766');
+        ->assertOk()->assertSee('Type product name, SKU, barcode or rack no…')->assertSee('Searchable Part — SEARCH-SKU-1 — 99887766');
 });

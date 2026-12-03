@@ -15,6 +15,7 @@ use App\Models\Supplier;
 use App\Services\ProductPdfExport;
 use App\Services\StockAdjustmentService;
 use App\Services\WorkshopService;
+use App\Support\ProductSku;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -109,16 +110,17 @@ class ProductController extends Controller
     public function store(Request $request, WorkshopService $service)
     {
         $data = $request->validate([
-            'code' => ['required', 'max:50', 'unique:products'], 'barcode' => ['nullable', 'max:100', 'unique:products'],
-            'name' => ['required', 'max:150'], 'category_id' => ['required', 'exists:product_categories,id'],
-            'brand' => ['required', 'max:100'], 'unit' => ['required', 'max:30'], 'supplier_id' => ['nullable', 'exists:suppliers,id'],
+            'code' => ['nullable', 'string', 'max:50', 'unique:products'], 'barcode' => ['nullable', 'max:100', 'unique:products'],
+            'name' => ['required', 'max:150'], 'category_id' => ['nullable', 'exists:product_categories,id'],
+            'brand' => ['required', 'max:100'], 'unit' => ['nullable', 'max:30'], 'supplier_id' => ['nullable', 'exists:suppliers,id'],
             'cost_price' => ['required', 'numeric', 'min:0'], 'selling_price' => ['required', 'numeric', 'min:0'],
             'opening_amount' => ['nullable', 'numeric', 'min:0'], 'rack_number' => ['nullable', 'max:100'],
             'minimum_stock' => ['required', 'numeric', 'min:0'], 'reorder_level' => ['nullable', 'numeric', 'min:0'],
             'opening_quantity' => ['required', 'numeric', 'min:0'],
             'model_compatibility' => ['nullable', 'max:255'], 'image' => ['nullable', 'image', 'max:2048'],
-        ]);
+        ], [], ['code' => 'SKU', 'barcode' => 'Part Number']);
 
+        $data['unit'] = $data['unit'] ?? 'Piece';
         $opening = (float) $data['opening_quantity'];
         $data['opening_amount'] = filled($data['opening_amount'] ?? null)
             ? (float) $data['opening_amount']
@@ -146,6 +148,7 @@ class ProductController extends Controller
         $data['active'] = true;
 
         $product = DB::transaction(function () use ($data, $opening, $storeId, $service) {
+            $data['code'] = filled($data['code'] ?? null) ? $data['code'] : ProductSku::next();
             $product = Product::create($data);
             StoreStock::firstOrCreate(['store_id' => $storeId, 'product_id' => $product->id], ['quantity' => 0]);
             if ($opening > 0) {
@@ -165,6 +168,10 @@ class ProductController extends Controller
             ]], 201);
         }
 
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'product' => $product->load('stocks'), 'next_sku' => ProductSku::preview()], 201);
+        }
+
         if ($request->routeIs('jobs.products.store')) {
             return redirect(route('jobs.show', ['job' => $request->route('job'), 'product' => $product->id, 'store' => $storeId]).'#spare-parts')->with('success', $product->name.' added to inventory and selected for this job.');
         }
@@ -173,29 +180,24 @@ class ProductController extends Controller
             ? redirect()->route('products.create')->with('success', "{$product->name} saved. Add another product.")
             : redirect()->route('products.index')->with('success', "{$product->name} was added to inventory.");
     }
+
     public function edit(Product $product)
     {
-        return view('products.edit', [
-            'product' => $product,
-            'categories' => ProductCategory::orderBy('name')->get(),
-            'brands' => ProductBrand::orderBy('name')->get(),
-            'units' => ProductUnit::orderBy('name')->get(),
-            'suppliers' => Supplier::orderBy('name')->get(),
-        ]);
+        return view('products.edit', array_merge($this->formData(), ['product' => $product]));
     }
 
     public function update(Request $request, Product $product)
     {
         $data = $request->validate([
-            'code' => ['required', 'max:50', \Illuminate\Validation\Rule::unique('products')->ignore($product->id)],
-            'barcode' => ['nullable', 'max:100', \Illuminate\Validation\Rule::unique('products')->ignore($product->id)],
-            'name' => ['required', 'max:150'], 'category_id' => ['required', 'exists:product_categories,id'],
+            'code' => ['required', 'max:50', Rule::unique('products')->ignore($product->id)],
+            'barcode' => ['nullable', 'max:100', Rule::unique('products')->ignore($product->id)],
+            'name' => ['required', 'max:150'], 'category_id' => ['nullable', 'exists:product_categories,id'],
             'brand' => ['required', 'max:100'], 'unit' => ['required', 'max:30'], 'supplier_id' => ['nullable', 'exists:suppliers,id'],
             'cost_price' => ['required', 'numeric', 'min:0'], 'selling_price' => ['required', 'numeric', 'min:0'],
             'rack_number' => ['nullable', 'max:100'],
             'minimum_stock' => ['required', 'numeric', 'min:0'], 'reorder_level' => ['nullable', 'numeric', 'min:0'],
             'model_compatibility' => ['nullable', 'max:255'], 'image' => ['nullable', 'image', 'max:2048'],
-        ]);
+        ], [], ['code' => 'SKU', 'barcode' => 'Part Number']);
 
         if ($request->boolean('remove_image') && $product->image_path) {
             \Illuminate\Support\Facades\Storage::disk('public')->delete($product->image_path);
@@ -564,21 +566,33 @@ class ProductController extends Controller
 
     public function adjustments()
     {
-        return view('products.adjustments', ['stores' => Store::where('active', true)->get(), 'products' => Product::with('stocks')->orderBy('name')->get(), 'movements' => StockMovement::with(['store', 'product.stocks'])->whereIn('type', ['adjustment_in', 'adjustment_out', 'adjustment_price'])->whereNull('voided_at')->whereHas('product')->whereHas('store')->latest('id')->paginate(10)]);
+        return view('products.adjustments', array_merge($this->formData(), ['stores' => Store::where('active', true)->get(), 'products' => Product::with('stocks')->orderBy('name')->get(), 'movements' => StockMovement::with(['store', 'product.stocks'])->whereIn('type', ['adjustment_in', 'adjustment_out', 'adjustment_price'])->whereNull('voided_at')->whereHas('product')->whereHas('store')->latest('id')->paginate(10)]));
     }
 
     public function adjustmentStore(Request $request, StockAdjustmentService $service)
     {
         $data = $request->validate([
             'store_id' => ['required', Rule::exists('stores', 'id')->where('shop_type', session('shop_mode', 'workshop'))->where('active', true)],
-            'direction' => ['required', \Illuminate\Validation\Rule::in(['increase', 'decrease', 'override'])],
+            'direction' => ['required', Rule::in(['increase', 'decrease', 'override'])],
             'note' => ['nullable', 'string', 'max:500'],
             'products' => ['required', 'array', 'min:1'],
             'products.*.id' => ['required', 'integer', 'distinct', Rule::exists('products', 'id')->where('shop_type', session('shop_mode', 'workshop'))->whereNull('deleted_at')],
             'products.*.quantity' => ['required', 'numeric', 'min:0'],
             'products.*.cost_price' => ['nullable', 'numeric', 'min:0'],
             'products.*.selling_price' => ['nullable', 'numeric', 'min:0'],
+            ...$this->adjustmentProductRules('products.*.'),
         ]);
+
+        $partNumbers = [];
+        foreach ($data['products'] as $index => $item) {
+            if (filled($item['barcode'] ?? null)) {
+                $partNumber = Str::lower($item['barcode']);
+                if (isset($partNumbers[$partNumber]) || Product::withoutGlobalScopes()->where('barcode', $item['barcode'])->where('id', '!=', $item['id'])->exists()) {
+                    throw ValidationException::withMessages(["products.$index.barcode" => 'This Part Number is already in use.']);
+                }
+                $partNumbers[$partNumber] = true;
+            }
+        }
 
         DB::transaction(function () use ($data, $service) {
             foreach ($data['products'] as $item) {
@@ -586,7 +600,22 @@ class ProductController extends Controller
             }
         });
 
-        return back()->with('success', 'Stock adjustment and product prices saved.');
+        return back()->with('success', 'Stock adjustment, product details and prices saved.');
+    }
+
+    private function adjustmentProductRules(string $prefix): array
+    {
+        return [
+            $prefix.'name' => ['sometimes', 'required', 'string', 'max:150'],
+            $prefix.'brand' => ['sometimes', 'required', 'string', 'max:100'],
+            $prefix.'unit' => ['sometimes', 'required', 'string', 'max:30'],
+            $prefix.'supplier_id' => ['sometimes', 'nullable', Rule::exists('suppliers', 'id')->where('shop_type', session('shop_mode', 'workshop'))],
+            $prefix.'model_compatibility' => ['sometimes', 'nullable', 'string', 'max:255'],
+            $prefix.'rack_number' => ['sometimes', 'nullable', 'string', 'max:100'],
+            $prefix.'minimum_stock' => ['sometimes', 'required', 'numeric', 'min:0'],
+            $prefix.'reorder_level' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            $prefix.'barcode' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ];
     }
 
     public function adjustmentUpdate(Request $request, StockMovement $movement, StockAdjustmentService $service)
@@ -675,6 +704,7 @@ class ProductController extends Controller
             'categories' => ProductCategory::orderBy('name')->get(), 'brands' => ProductBrand::orderBy('name')->get(),
             'units' => ProductUnit::orderBy('name')->get(), 'suppliers' => Supplier::orderBy('name')->get(),
             'mainStore' => Store::where('is_default', true)->first() ?? Store::where('name', 'Main Store')->first(),
+            'nextSku' => ProductSku::preview(),
         ];
     }
 
@@ -691,6 +721,7 @@ class ProductController extends Controller
 
         return view('products.show', compact('product'));
     }
+
     public function export()
     {
         return \Maatwebsite\Excel\Facades\Excel::download(new \App\Exports\ProductExport, 'products.xlsx');

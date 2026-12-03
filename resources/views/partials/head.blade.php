@@ -293,6 +293,7 @@
         const initTomSelect = (elements) => {
             if (!elements || elements.length === 0) return;
             Array.from(elements).forEach(el => {
+                if (!(el instanceof HTMLSelectElement) && !(el instanceof HTMLInputElement)) return;
                 if(!el.tomselect) {
                     const searchableFilter = el.hasAttribute('data-search-filter');
                     const liveBikeFilter = el.hasAttribute('data-bike-search');

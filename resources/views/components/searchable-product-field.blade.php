@@ -37,6 +37,22 @@
         search.setCustomValidity(match || (!@js($required) && !search.value) ? '' : 'Select a product from the suggestions.');
         error.classList.toggle('hidden', !search.value || Boolean(match));
     };
+    root.addEventListener('product-option-upsert', event => {
+        const product = event.detail;
+        byLabel.set(product.label, product);
+        const list = root.querySelector('datalist');
+        const option = document.createElement('option');
+        option.value = product.label;
+        list.append(option);
+        if (search.tomselect) {
+            search.tomselect.addOption({value: product.label, text: product.label, sortOrder: -1});
+            search.tomselect.setValue(product.label);
+        } else {
+            search.value = product.label;
+        }
+        validate();
+        search.dispatchEvent(new Event('input', {bubbles: true}));
+    });
     search.addEventListener('input', validate);
     root.closest('form')?.addEventListener('submit', validate);
 })();

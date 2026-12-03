@@ -40,7 +40,7 @@
                 <label><span class="label">Rack No</span><input type="text" name="rack_number" value="{{ request('rack_number') }}" class="field" placeholder="E.g. A1"></label>
                 <label><span class="label">Brand</span><select name="brand" class="field"><option value="">All brands</option>@foreach($brands as $brand)<option @selected(request('brand')===$brand->name)>{{ $brand->name }}</option>@endforeach</select></label>
                 <label><span class="label">Status</span><select name="status" class="field"><option value="">All statuses</option><option value="low" @selected(request('status')==='low')>Low / out of stock</option></select></label>
-                <label class="xl:col-span-2"><span class="label">Search products</span><div class="workshop-search-row"><input name="q" value="{{ request('q') }}" class="field" placeholder="Name, SKU or barcode"><button class="btn-secondary">Search</button></div></label>
+                <label class="xl:col-span-2"><span class="label">Search products</span><div class="workshop-search-row"><input name="q" value="{{ request('q') }}" class="field" placeholder="Name, SKU or part number"><button class="btn-secondary">Search</button></div></label>
             </form>
             @php
                 $sortLink = function($column, $label) {
@@ -55,7 +55,7 @@
             @endphp
             <div class="table-wrap"><table class="data-table"><thead><tr>
                 <th>{!! $sortLink('name', 'Product') !!}</th>
-                <th>{!! $sortLink('code', 'SKU / Barcode') !!}</th>
+                <th>{!! $sortLink('code', 'SKU / Part Number') !!}</th>
                 <th>{!! $sortLink('rack_number', 'Rack No') !!}</th>
                 <th>{!! $sortLink('brand', 'Brand') !!}</th>
                 <th>{!! $sortLink('stocks_sum_quantity', 'Qty') !!}</th>
@@ -69,7 +69,7 @@
                     @if(auth()->user()->canAccess('product.edit'))
                         <form method="POST" action="{{ route('products.pos-pin.toggle', $product) }}" class="ml-auto shrink-0">@csrf<x-submission-token/><button type="submit" class="grid size-9 place-items-center rounded-lg transition focus:outline-none focus:ring-2 focus:ring-amber-400 {{ $product->pos_pinned ? 'bg-amber-50 text-amber-500 hover:bg-amber-100' : 'text-slate-300 hover:bg-amber-50 hover:text-amber-500' }}" title="{{ $product->pos_pinned ? 'Remove from POS pins' : 'Pin to front of POS' }}" aria-label="{{ $product->pos_pinned ? 'Unpin ' : 'Pin ' }}{{ $product->name }} in POS" aria-pressed="{{ $product->pos_pinned ? 'true' : 'false' }}"><svg class="size-5" viewBox="0 0 24 24" fill="{{ $product->pos_pinned ? 'currentColor' : 'none' }}" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 2 3.1 6.3 7 .9-5 4.9 1.2 6.9L12 17.8 5.7 21l1.2-6.9-5-4.9 7-.9L12 2Z"/></svg></button></form>
                     @elseif($product->pos_pinned)<span class="ml-auto text-amber-500" title="Pinned in POS" aria-label="Pinned in POS">★</span>@endif
-                </div></td><td><b>{{ $product->code }}</b><br><span class="text-xs text-slate-400">{{ $product->barcode ?: 'No barcode' }}</span></td><td>{{ $product->rack_number ?: '—' }}</td><td>{{ $product->brand ?: '—' }}</td><td class="font-black {{ $qty <= $product->minimum_stock ? 'text-red-600':'text-emerald-600' }}">{{ number_format($qty,2) }}</td><td>Rs. {{ number_format($product->cost_price,2) }}</td><td>Rs. {{ number_format($product->selling_price,2) }}</td><td><span class="rounded-lg px-2.5 py-1 text-xs font-bold {{ $qty<=0?'bg-red-50 text-red-600':($qty<=$product->minimum_stock?'bg-orange-50 text-orange-600':'bg-emerald-50 text-emerald-700') }}">{{ $qty<=0?'Out of stock':($qty<=$product->minimum_stock?'Low stock':'In stock') }}</span></td>
+                </div></td><td><b>{{ $product->code }}</b><br><span class="text-xs text-slate-400">{{ $product->barcode ?: 'No part number' }}</span></td><td>{{ $product->rack_number ?: '—' }}</td><td>{{ $product->brand ?: '—' }}</td><td class="font-black {{ $qty <= $product->minimum_stock ? 'text-red-600':'text-emerald-600' }}">{{ number_format($qty,2) }}</td><td>Rs. {{ number_format($product->cost_price,2) }}</td><td>Rs. {{ number_format($product->selling_price,2) }}</td><td><span class="rounded-lg px-2.5 py-1 text-xs font-bold {{ $qty<=0?'bg-red-50 text-red-600':($qty<=$product->minimum_stock?'bg-orange-50 text-orange-600':'bg-emerald-50 text-emerald-700') }}">{{ $qty<=0?'Out of stock':($qty<=$product->minimum_stock?'Low stock':'In stock') }}</span></td>
                 <td>
                     <div class="flex justify-end gap-2">
                         @if(auth()->user()->canAccess('product.edit'))
