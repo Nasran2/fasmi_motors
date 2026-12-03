@@ -133,3 +133,5 @@ window.addEventListener('pageshow', () => {
         form.querySelectorAll('button, input[type="submit"]').forEach((button) => { button.disabled = false; });
     });
 });
+
+import './staffDues';

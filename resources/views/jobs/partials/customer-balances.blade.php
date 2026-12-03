@@ -6,7 +6,7 @@
         <input type="checkbox" x-model="includePreviousBalance" class="mt-0.5 size-4 accent-red-600" @checked(old('show_previous_balance_on_bill', $job->show_previous_balance_on_bill))>
         <span>Include outstanding balances on bill</span>
     </label>
-    <p class="mt-2 text-xs text-slate-500">Outstanding customer bills, across every bike. Select which bills to include in this bill's balance. Save with {{ $isLocked ? 'Update Status' : 'Update job' }}{{ $isLocked || $job->invoice ? '.' : ' or Generate invoice.' }}</p>
+    <p class="mt-2 text-xs text-slate-500">Outstanding customer bills, across every bike. Selected bills are included in this bill's balance and paid oldest first unless you enter exact payment amounts. Save with {{ $isLocked ? 'Update Status' : 'Update job' }}{{ $isLocked || $job->invoice ? '.' : ' or Generate invoice.' }}</p>
     <p class="mt-2 text-sm font-bold">Customer total due: <span class="text-red-600">Rs. {{ number_format($paymentSummary['due'], 2) }}</span></p>
     <div class="mt-3 space-y-3 border-t border-slate-200 pt-3 text-xs">
         @if($job->invoice && $job->invoice->due_amount > 0)

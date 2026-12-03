@@ -148,3 +148,65 @@ test('extra cash after another payment row settles selected allocations never pa
         ->and((float) Payment::sum('received_amount'))->toBe(125.0)->and((float) Payment::sum('change_amount'))->toBe(75.0)
         ->and(Account::systemAccount('bank')->balance)->toBe(48.75);
 });
+
+test('default payment skips unchecked outstanding bills and pays selected balances oldest first', function () {
+    $this->jobs[2]->update(['excluded_balance_invoice_ids' => [$this->bills[0]->id]]);
+    $this->post(route('jobs.dues.payment', $this->jobs[2]), ['paid_at' => today()->toDateString(), 'payments' => [$this->cash]])->assertSessionHasNoErrors();
+    expect((float) $this->bills[0]->fresh()->due_amount)->toBe(100.0)
+        ->and((float) $this->bills[1]->fresh()->due_amount)->toBe(0.0)
+        ->and((float) $this->bills[2]->fresh()->due_amount)->toBe(250.0);
+});
+
+test('default payment covers only the current bill when outstanding balances are disabled', function () {
+    $this->jobs[2]->update(['show_previous_balance_on_bill' => false]);
+    $this->post(route('jobs.dues.payment', $this->jobs[2]), ['paid_at' => today()->toDateString(), 'payments' => [$this->cash]])->assertSessionHasNoErrors();
+    expect((float) $this->bills[0]->fresh()->due_amount)->toBe(100.0)
+        ->and((float) $this->bills[1]->fresh()->due_amount)->toBe(200.0)
+        ->and((float) $this->bills[2]->fresh()->due_amount)->toBe(50.0);
+});
+
+test('payment uses unsaved outstanding selections and saves them together with the collection', function () {
+    $this->post(route('jobs.dues.payment', $this->jobs[2]), ['paid_at' => today()->toDateString(),
+        'balance_selection_present' => 1, 'show_previous_balance_on_bill' => 1,
+        'excluded_balance_invoice_ids' => [$this->bills[0]->id], 'invoice_ids' => [], 'payments' => [$this->cash],
+    ])->assertSessionHasNoErrors();
+    expect((float) $this->bills[0]->fresh()->due_amount)->toBe(100.0)
+        ->and((float) $this->bills[1]->fresh()->due_amount)->toBe(0.0)
+        ->and((float) $this->bills[2]->fresh()->due_amount)->toBe(250.0)
+        ->and($this->jobs[2]->fresh()->excluded_balance_invoice_ids)->toBe([$this->bills[0]->id]);
+});
+
+test('invalid payment leaves outstanding preferences and every bill unchanged', function () {
+    $this->postJson(route('jobs.dues.payment', $this->jobs[2]), ['paid_at' => today()->toDateString(),
+        'balance_selection_present' => 1, 'show_previous_balance_on_bill' => 0,
+        'excluded_balance_invoice_ids' => [$this->bills[0]->id],
+        'bill_allocations' => [$this->bills[2]->id => 301], 'payments' => [$this->cash],
+    ])->assertUnprocessable();
+    expect($this->jobs[2]->fresh()->show_previous_balance_on_bill)->toBeTrue()
+        ->and($this->jobs[2]->fresh()->excluded_balance_invoice_ids)->toBeNull()
+        ->and((float) Invoice::sum('due_amount'))->toBe(600.0)->and(Payment::count())->toBe(0);
+});
+
+test('invoice generation and advances follow the outstanding bill checkboxes', function () {
+    $intake = $this->bikes[1]->intakes()->create(['intake_number' => 'IN-SELECTED-GENERATE', 'complaint' => 'Repair', 'created_by' => auth()->id()]);
+    $job = JobCard::create(['number' => 'JOB-SELECTED-GENERATE', 'bike_intake_id' => $intake->id, 'status' => 'Received', 'priority' => 'Normal', 'service_total' => 400, 'created_by' => auth()->id()]);
+    $this->post(route('jobs.advances.store', $job), ['advance_amount' => 100, 'advance_method' => 'Cash', 'advance_account_id' => Account::systemAccount('main')->id, 'advance_paid_at' => today()->toDateString(), 'send_advance_sms' => 0])->assertSessionHasNoErrors();
+    $this->post(route('jobs.invoice', $job), ['show_previous_balance_on_bill' => 1, 'balance_selection_present' => 1,
+        'excluded_balance_invoice_ids' => [$this->bills[0]->id], 'payments' => [$this->cash],
+    ])->assertSessionHasNoErrors();
+    expect((float) $this->bills[0]->fresh()->due_amount)->toBe(100.0)
+        ->and((float) $this->bills[1]->fresh()->due_amount)->toBe(0.0)
+        ->and((float) $this->bills[2]->fresh()->due_amount)->toBe(150.0)
+        ->and((float) $job->fresh()->invoice->due_amount)->toBe(400.0)
+        ->and($job->fresh()->excluded_balance_invoice_ids)->toBe([$this->bills[0]->id]);
+});
+
+test('explicit bill amounts can override the saved default payment selection', function () {
+    $this->jobs[2]->update(['excluded_balance_invoice_ids' => [$this->bills[0]->id]]);
+    $this->post(route('jobs.dues.payment', $this->jobs[2]), ['paid_at' => today()->toDateString(),
+        'bill_allocations' => [$this->bills[0]->id => 50, $this->bills[2]->id => 200], 'payments' => [$this->cash],
+    ])->assertSessionHasNoErrors();
+    expect((float) $this->bills[0]->fresh()->due_amount)->toBe(50.0)
+        ->and((float) $this->bills[1]->fresh()->due_amount)->toBe(200.0)
+        ->and((float) $this->bills[2]->fresh()->due_amount)->toBe(100.0);
+});

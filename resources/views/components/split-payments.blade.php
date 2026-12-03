@@ -37,10 +37,10 @@
         return option.label + ' · Rs. ' + Number(option.balance).toLocaleString('en-LK', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + (option.disabled ? ' · ' + option.disabled_reason : '');
     },
     invoiceTotal: {{ Illuminate\Support\Js::from($changeTotal === null ? null : (float) $changeTotal) }},
-    existingPaid: 0, existingHold: 0,
+    existingPaid: 0, existingHold: 0, previewBalanceDue: null,
     allowCashChange: @js($allowCashChange),
     exceedsDue() { return (this.allowCashChange ? this.nonCash() : this.total()) > this.invoiceTotal; },
-    remainingDue() { return Math.max(0, Math.round((this.invoiceTotal - this.total()) * 100) / 100); },
+    remainingDue() { const due = this.previewBalanceDue ?? this.invoiceTotal; const applied = this.previewBalanceDue === null ? this.total() : this.total() - this.change(); return Math.max(0, Math.round((due - applied) * 100) / 100); },
     paymentStatus() {
         if (this.existingHold + this.hold() > 0) return this.remainingDue() > 0 ? 'Partially Paid / Hold' : 'Hold';
         if (this.remainingDue() <= 0) return 'Completed';
@@ -62,6 +62,7 @@
 }" @if($totalFromForm) x-init="refreshTotal()" @input.window="if ($el.closest('form').contains($event.target)) refreshTotal()" @endif
     @if($changeTotal !== null) @payment-due-selected.window="if ($el.closest('form') === $event.target) {
         invoiceTotal = Math.max(0, Number($event.detail.due) || 0);
+        previewBalanceDue = $event.detail.balanceDue === undefined ? null : Math.max(0, Number($event.detail.balanceDue) || 0);
         if ($event.detail.reset || $event.detail.paid !== undefined) existingPaid = Number($event.detail.paid) || 0;
         if ($event.detail.reset || $event.detail.hold !== undefined) existingHold = Number($event.detail.hold) || 0;
         if ($event.detail.reset) {

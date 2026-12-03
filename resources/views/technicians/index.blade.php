@@ -85,6 +85,7 @@
       <td class="text-right whitespace-nowrap">
         <div class="inline-flex items-center gap-1 rounded-lg bg-slate-50 p-1">
           <a class="flex h-7 items-center justify-center rounded-md px-2.5 text-[11px] font-bold text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm" href="{{ route('technicians.history',['technician'=>$technician->id]) }}">Profile</a>
+          @if(auth()->user()->canAccess('technician.advances'))<a class="flex h-7 items-center justify-center rounded-md px-2.5 text-[11px] font-bold text-red-700 hover:bg-white" href="{{ route('technicians.dues.index', ['technician' => $technician->id]) }}">Dues</a>@endif
           <a class="flex h-7 items-center justify-center rounded-md px-2.5 text-[11px] font-bold text-slate-600 hover:bg-white hover:text-blue-600 hover:shadow-sm" href="{{ route('technicians.edit', $technician->id) }}">Edit</a>
           <a class="flex h-7 items-center justify-center rounded-md px-2.5 text-[11px] font-bold text-slate-600 hover:bg-white hover:text-emerald-600 hover:shadow-sm" href="{{ route('technicians.attendance.index',['technician'=>$technician->id]) }}">Time</a>
           <a class="flex h-7 items-center justify-center rounded-md bg-red-600 px-2.5 text-[11px] font-bold text-white hover:bg-red-700 shadow-sm shadow-red-500/20" href="{{ route('technicians.salaries',['technician'=>$technician->id]) }}">Pay</a>

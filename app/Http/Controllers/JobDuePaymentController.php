@@ -6,9 +6,11 @@ use App\Models\Invoice;
 use App\Models\JobCard;
 use App\Services\JobPaymentAllocationService;
 use App\Services\SettlementService;
+use App\Support\CustomerBillSelection;
 use App\Support\PreviousCustomerBalance;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +25,7 @@ class JobDuePaymentController extends Controller
             $allowedIds->push($invoice->id);
         }
         $data = $request->validate([
+            'show_previous_balance_on_bill' => ['sometimes', 'required', 'boolean'],
             'include_previous_balance' => ['sometimes', 'required', 'boolean'],
             'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'invoice_ids' => ['sometimes', 'array'],
@@ -45,7 +48,17 @@ class JobDuePaymentController extends Controller
             throw ValidationException::withMessages(['amount' => 'This customer has no payable bills.']);
         }
         $primary = $invoice ?? Invoice::findOrFail(($invoiceIds ?? $allowedIds->all())[0] ?? 0);
-        app(JobPaymentAllocationService::class)->receive($job, $primary, $rows, $data['paid_at'], includePrevious: (bool) ($data['include_previous_balance'] ?? true), invoiceIds: $invoiceIds, oldestFirst: true, allocations: $data['bill_allocations'] ?? null);
+        $selection = CustomerBillSelection::attributes($request, $job);
+        if ($request->has('balance_selection_present') && array_key_exists('show_previous_balance_on_bill', $data)) {
+            $selection['show_previous_balance_on_bill'] = (bool) $data['show_previous_balance_on_bill'];
+        }
+        DB::transaction(function () use ($job, $primary, $rows, $data, $invoiceIds, $selection) {
+            $job->fill($selection);
+            app(JobPaymentAllocationService::class)->receive($job, $primary, $rows, $data['paid_at'], includePrevious: (bool) ($data['include_previous_balance'] ?? true), invoiceIds: $invoiceIds, oldestFirst: true, allocations: $data['bill_allocations'] ?? null);
+            if ($selection) {
+                $job->save();
+            }
+        });
 
         return back()->with('success', 'Payment saved against the selected bills. Cheques remain on hold until cleared.');
     }

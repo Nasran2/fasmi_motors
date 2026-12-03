@@ -33,6 +33,8 @@ use App\Services\SalaryCycleService;
 use App\Services\SalaryRepairCorrectionService;
 use App\Services\SalarySheetDetailService;
 use App\Services\StaffBikeRepairService;
+use App\Services\StaffDueService;
+use App\Services\Sms\StaffAdvanceSmsService;
 use App\Support\PrintDocument;
 use App\Support\StaffWorkSchedule;
 use Carbon\Carbon;
@@ -1130,6 +1132,7 @@ class TechnicianController extends Controller
     {
         return view('technicians.advances', [
             'editingAdvance' => $editingAdvance,
+            'advanceDueChoices' => app(StaffDueService::class)->choices($editingAdvance),
             'advances' => TechnicianAdvance::with(['technician', 'account'])->where('status', '!=', 'Cancelled')->latest('payment_date')->latest('id')->paginate(15),
             'technicians' => Technician::where(fn($query) => $query->where('active', true)->orWhere('id', $editingAdvance?->technician_id))->orderBy('name')->get(),
             'accounts' => Account::where(fn($query) => $query->where('active', true)->orWhere('id', $editingAdvance?->account_id))->get(),
@@ -1145,13 +1148,19 @@ class TechnicianController extends Controller
     public function advanceStore(Request $request)
     {
         $data = $this->advanceData($request);
-        DB::transaction(function () use ($data) {
+        $choices = Arr::pull($data, 'due_allocations', []);
+        $advance = DB::transaction(function () use ($data, $choices) {
+            Technician::whereKey($data['technician_id'])->lockForUpdate()->firstOrFail();
             $advance = TechnicianAdvance::create(array_merge($data, ['number' => 'ADV-' . now()->format('ymd') . '-' . Str::upper(Str::random(5)), 'created_by' => auth()->id()]));
 
+            app(StaffDueService::class)->settle($advance->technician_id, $choices, $advance->payment_date->toDateString(), $advance);
             $this->postAdvanceLedger($advance);
-        });
 
-        return redirect()->route('technicians.advances')->with('success', 'Advance recorded and account ledger updated.');
+            return $advance;
+        });
+        $sms = $request->boolean('send_sms') ? app(StaffAdvanceSmsService::class)->send($advance) : null;
+
+        return redirect()->route('technicians.advances')->with('success', 'Advance recorded. Dues deducted: Rs. '.number_format($advance->due_recovered_amount, 2).'; payment given: Rs. '.number_format($advance->net_amount, 2).'.'.($sms ? ($sms['success'] ? ' SMS sent.' : ' SMS could not be sent; see SMS Center.') : ''));
     }
 
     public function advanceEdit(TechnicianAdvance $advance)
@@ -1164,15 +1173,23 @@ class TechnicianController extends Controller
     public function advanceUpdate(Request $request, TechnicianAdvance $advance)
     {
         $data = $this->advanceData($request, $advance);
-        DB::transaction(function () use ($advance, $data) {
+        $choices = Arr::pull($data, 'due_allocations', []);
+        DB::transaction(function () use ($advance, $data, $choices) {
+            $staffIds = array_unique([$advance->technician_id, $data['technician_id']]);
+            Technician::whereIn('id', $staffIds)->orderBy('id')->lockForUpdate()->get();
             $advance = TechnicianAdvance::lockForUpdate()->findOrFail($advance->id);
             $this->ensureAdvanceEditable($advance);
             $oldValues = $advance->getAttributes();
             $advance->fill($data);
 
-            if ($advance->isDirty(['amount', 'account_id', 'payment_date', 'payment_method', 'funding_allocations'])) {
+            if ($advance->isDirty(['amount', 'account_id', 'payment_date', 'payment_method', 'funding_allocations', 'net_amount', 'due_recovered_amount']) || $choices != app(StaffDueService::class)->choices($advance)) {
+                $oldSettlement = app(StaffDueService::class)->advanceSettlement($advance);
+                if ($oldSettlement) {
+                    app(StaffDueService::class)->reverse($oldSettlement);
+                }
                 $this->reverseAdvanceLedger($advance, 'Advance payment corrected');
                 $advance->save();
+                app(StaffDueService::class)->settle($advance->technician_id, $choices, $advance->payment_date->toDateString(), $advance);
                 $this->postAdvanceLedger($advance);
             } else {
                 $advance->save();
@@ -1187,9 +1204,13 @@ class TechnicianController extends Controller
     public function advanceDestroy(TechnicianAdvance $advance)
     {
         DB::transaction(function () use ($advance) {
+            Technician::whereKey($advance->technician_id)->lockForUpdate()->firstOrFail();
             $advance = TechnicianAdvance::lockForUpdate()->findOrFail($advance->id);
             $this->ensureAdvanceEditable($advance);
             $oldValues = $advance->getAttributes();
+            if ($settlement = app(StaffDueService::class)->advanceSettlement($advance)) {
+                app(StaffDueService::class)->reverse($settlement);
+            }
             $this->reverseAdvanceLedger($advance, 'Advance payment deleted');
             $advance->update(['status' => 'Cancelled', 'cancel_reason' => 'Advance payment deleted', 'cancelled_at' => now()]);
             $this->auditAdvance($advance, 'Staff Advance Deleted', $oldValues);
@@ -1208,10 +1229,22 @@ class TechnicianController extends Controller
             'payment_method' => ['required', 'string', 'max:50'],
             'deduct_month' => ['required', 'date_format:Y-m'],
             'note' => ['nullable', 'string', 'max:1000'],
+            'due_allocations' => ['sometimes', 'array', 'max:1000'],
+            'due_allocations.*' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
+            'send_sms' => ['sometimes', 'boolean'],
         ] + OutgoingFundingService::rules(), [], ['technician_id' => 'staff member']);
         $funding = app(OutgoingFundingService::class);
-        $data['funding_allocations'] = $funding->plan($data, (float) $data['amount'], $funding->defaultSource((int) $data['account_id'], $data['payment_method']));
-        $data['account_id'] = Account::systemAccount($funding->type($data['funding_allocations'][0]['source']))->id;
+        $choices = $request->has('due_allocations_present') ? ($data['due_allocations'] ?? []) : ($data['due_allocations'] ?? app(StaffDueService::class)->choices($advance));
+        $choices = array_filter(array_map(fn ($amount) => round((float) $amount, 2), $choices), fn ($amount) => $amount > 0);
+        $data['due_allocations'] = $choices;
+        $data['due_recovered_amount'] = array_sum(array_map(fn ($amount) => (int) round($amount * 100), $choices)) / 100;
+        if ($data['due_recovered_amount'] > (float) $data['amount']) {
+            throw ValidationException::withMessages(['due_allocations' => 'The total deducted from dues cannot exceed the advance.']);
+        }
+        $data['net_amount'] = round((float) $data['amount'] - $data['due_recovered_amount'], 2);
+        unset($data['send_sms']);
+        $data['funding_allocations'] = $funding->plan($data, $data['net_amount'], $funding->defaultSource((int) $data['account_id'], $data['payment_method']));
+        $data['account_id'] = $data['funding_allocations'] ? Account::systemAccount($funding->type($data['funding_allocations'][0]['source']))->id : $data['account_id'];
         unset($data['funding']);
         $data['deduct_month'] .= '-01';
         $data['note'] = $data['note'] ?? null;
@@ -1228,9 +1261,12 @@ class TechnicianController extends Controller
 
     private function postAdvanceLedger(TechnicianAdvance $advance): void
     {
+        if ((float) $advance->net_amount <= 0) {
+            return;
+        }
         $funding = app(OutgoingFundingService::class);
-        $plan = $advance->funding_allocations ?? $funding->plan([], (float) $advance->amount, $funding->defaultSource((int) $advance->account_id, $advance->payment_method));
-        $funding->post($plan, (float) $advance->amount, "Staff advance {$advance->number}", $advance, $advance->payment_method, $advance->payment_date, 'salary_advance', $advance->note);
+        $plan = $advance->funding_allocations ?? $funding->plan([], (float) $advance->net_amount, $funding->defaultSource((int) $advance->account_id, $advance->payment_method));
+        $funding->post($plan, (float) $advance->net_amount, "Staff advance {$advance->number}", $advance, $advance->payment_method, $advance->payment_date, 'salary_advance', $advance->note);
     }
 
     private function reverseAdvanceLedger(TechnicianAdvance $advance, string $reason): void
@@ -1446,7 +1482,7 @@ class TechnicianController extends Controller
             }
         }
 
-        return view('technicians.history', ['staffBalances' => $technician ? app(SalaryBalanceService::class)->profileBalances($technician->id) : null, 'technicians' => $this->technicians(), 'technician' => $technician, 'historyPeriod' => $historyPeriod, 'workedJobs' => $workedJobs, 'financialHistory' => $financialHistory, 'jobCommissions' => $jobCommissions, 'workedJobsFrom' => $workedJobsFrom, 'workedJobsTo' => $workedJobsTo, 'auditLogs' => $technician ? AuditLog::where('auditable_type', $technician->getMorphClass())->where('auditable_id', $technician->id)->latest()->limit(50)->get() : collect()]);
+        return view('technicians.history', ['staffDues' => $technician ? app(StaffDueService::class)->summary($technician->id) : null, 'staffBalances' => $technician ? app(SalaryBalanceService::class)->profileBalances($technician->id) : null, 'technicians' => $this->technicians(), 'technician' => $technician, 'historyPeriod' => $historyPeriod, 'workedJobs' => $workedJobs, 'financialHistory' => $financialHistory, 'jobCommissions' => $jobCommissions, 'workedJobsFrom' => $workedJobsFrom, 'workedJobsTo' => $workedJobsTo, 'auditLogs' => $technician ? AuditLog::where('auditable_type', $technician->getMorphClass())->where('auditable_id', $technician->id)->latest()->limit(50)->get() : collect()]);
     }
 
     private function technicians()

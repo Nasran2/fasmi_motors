@@ -110,6 +110,7 @@ return [
         'technicians.attendance' => 'technician.attendance',
         'technicians.attendance.*' => 'technician.attendance',
         'technicians.salaries.*' => 'technician.salaries',
+        'technicians.dues.*' => 'technician.advances',
         'technicians.advances.*' => 'technician.advances',
         'technicians.commissions.*' => 'technician.commission',
         'technicians.bike-deductions.*' => 'technician.bike_deductions',

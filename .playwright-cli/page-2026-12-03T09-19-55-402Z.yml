@@ -1,0 +1,46 @@
+- main [ref=e2]:
+  - generic [ref=e8]:
+    - link "FASMIR MOTORS Bike Repair Center Management System" [ref=e9] [cursor=pointer]:
+      - /url: http://127.0.0.1:8765
+      - generic [ref=e10]: FASMIR MOTORS
+      - generic [ref=e12]: Bike Repair Center Management System
+    - generic [ref=e13]:
+      - heading "Run every workshop operation from one powerful system." [level=1] [ref=e15]: Run every workshop operationfrom one powerful system.
+      - paragraph [ref=e16]: Fast job tracking, accurate stock and clear accounts—built for the daily rhythm of Fasmir Motors.
+      - generic [ref=e17]:
+        - generic [ref=e23]:
+          - heading "Job Card Management" [level=2] [ref=e24]
+          - paragraph [ref=e25]: Create, assign and track job cards easily.
+        - generic [ref=e31]:
+          - heading "Technician Tracking" [level=2] [ref=e32]
+          - paragraph [ref=e33]: Monitor technician activities and performance.
+        - generic [ref=e39]:
+          - heading "Spare Parts Stock" [level=2] [ref=e40]
+          - paragraph [ref=e41]: Manage inventory and get low stock alerts.
+        - generic [ref=e47]:
+          - heading "Daily Accounts" [level=2] [ref=e48]
+          - paragraph [ref=e49]: Track income, expenses and workshop profitability.
+  - generic [ref=e54]:
+    - generic [ref=e55]:
+      - heading "Welcome Back" [level=1] [ref=e62]
+      - paragraph [ref=e63]: Login to continue your workshop operations
+    - generic [ref=e64]:
+      - generic [ref=e65]:
+        - generic [ref=e66]: Username or email
+        - textbox "Username or email" [active] [ref=e68]:
+          - /placeholder: Username / Email
+      - generic [ref=e69]:
+        - generic [ref=e70]: Password
+        - generic [ref=e71]:
+          - textbox "Password Show password" [ref=e72]:
+            - /placeholder: Password
+          - button "Show password" [ref=e73]
+      - generic [ref=e77]:
+        - generic [ref=e78] [cursor=pointer]:
+          - checkbox "Remember Me" [ref=e79]
+          - text: Remember Me
+        - link "Forgot Password?" [ref=e80] [cursor=pointer]:
+          - /url: http://127.0.0.1:8765/forgot-password
+      - button "Sign In to System" [ref=e81]
+    - paragraph [ref=e91]: Authorized staff only. All activities are monitored.
+    - paragraph [ref=e92]: Fasmir Motors Bike Repair Center

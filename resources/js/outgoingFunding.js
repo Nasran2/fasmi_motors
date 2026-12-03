@@ -20,7 +20,8 @@ function refreshFunding(panel, force = false) {
         for (const option of source.options) option.disabled = option.dataset.unavailable === '1' || (method !== 'Cash' && option.value !== 'bank');
         if (method !== 'Cash' && source.value !== 'bank') source.value = 'bank';
         if (panel.dataset.fundingDateState === 'ready' && source.selectedOptions[0]?.disabled) source.value = '';
-        if (rows.length === 1 && (force || !amount.dataset.edited)) amount.value = (total / 100).toFixed(2);
+        if (panel.dataset.syncSingleAmount === '1') amount.readOnly = rows.length === 1;
+        if (rows.length === 1 && (force || !amount.dataset.edited || panel.dataset.syncSingleAmount === '1')) amount.value = (total / 100).toFixed(2);
         row.querySelector('[data-remove-funding]').hidden = rows.length === 1;
     }
     const first = (rows.find(row => cents(row.querySelector('[data-funding-amount]').value) > 0) || rows[0])?.querySelector('[data-funding-source]');

@@ -43,7 +43,7 @@ class Payment extends Model
         if (! in_array($this->status, ['Completed', 'Hold'], true)) {
             return 'This receipt is no longer active.';
         }
-        if (in_array($this->method, ['Salary Deduction', 'Manual Clearance'], true)) {
+        if (in_array($this->method, ['Salary Deduction', 'Manual Clearance', 'Advance Deduction', 'Staff Due Payment'], true)) {
             return 'Correct this payment through its originating workflow.';
         }
         if ((float) $this->refunded_amount > 0) {

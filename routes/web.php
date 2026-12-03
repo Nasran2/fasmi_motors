@@ -217,6 +217,12 @@ Route::middleware(['auth', 'verified', 'active.user', 'route.permission', 'cashi
     Route::post('technicians/salaries/{sheet}/adjustments', [TechnicianController::class, 'salaryAdjustment'])->name('technicians.salaries.adjustments');
     Route::post('technicians/salaries/{sheet}/refresh-attendance', [TechnicianController::class, 'salaryRefreshAttendance'])->name('technicians.salaries.refresh-attendance');
     Route::get('technicians/salaries/{sheet}/slip', [TechnicianController::class, 'salarySlip'])->name('technicians.salaries.slip');
+    Route::get('technicians/dues', [\App\Http\Controllers\StaffDueController::class, 'index'])->name('technicians.dues.index');
+    Route::get('technicians/dues/data', [\App\Http\Controllers\StaffDueController::class, 'data'])->name('technicians.dues.data');
+    Route::post('technicians/dues', [\App\Http\Controllers\StaffDueController::class, 'store'])->name('technicians.dues.store');
+    Route::post('technicians/dues/payment', [\App\Http\Controllers\StaffDueController::class, 'collect'])->name('technicians.dues.collect');
+    Route::delete('technicians/dues/{debt}', [\App\Http\Controllers\StaffDueController::class, 'cancel'])->name('technicians.dues.cancel');
+    Route::delete('technicians/due-payments/{settlement}', [\App\Http\Controllers\StaffDueController::class, 'reverse'])->name('technicians.dues.reverse');
     Route::get('technicians/advances', [TechnicianController::class, 'advances'])->name('technicians.advances');
     Route::post('technicians/advances', [TechnicianController::class, 'advanceStore'])->name('technicians.advances.store');
     Route::get('technicians/advances/{advance}/edit', [TechnicianController::class, 'advanceEdit'])->name('technicians.advances.edit');

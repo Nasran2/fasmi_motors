@@ -6,6 +6,7 @@
             <h1 class="page-title">Advance Payments</h1>
             <p class="page-subtitle">Record daily, weekly, or monthly advances given to staff</p>
         </div>
+        <a href="{{ route('technicians.dues.index') }}" class="btn-secondary">Staff dues / Loans</a>
         <a href="#advance-form" class="btn-primary">＋ Add Advance</a>
     </div>
     <x-flash/>
@@ -23,14 +24,17 @@
     </form>
     <div class="table-wrap">
         <table class="data-table min-w-[1100px]">
-            <thead><tr><th>Advance No</th><th>Staff</th><th>Date</th><th>Amount</th><th>Account</th><th>Method</th><th>Deduct Month</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Advance No</th><th>Staff</th><th>Date</th><th>Advance / Dues / Paid</th><th>Account</th><th>Method</th><th>Deduct Month</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
                 @forelse($advances as $advance)
+                    @php
+                        $dueRecovery = app(\App\Services\StaffDueService::class)->advanceSettlement($advance);
+                    @endphp
                     <tr>
                         <td class="font-black text-red-600">{{ $advance->number }}</td>
                         <td>{{ $advance->technician?->name ?? 'Former staff' }}</td>
                         <td>{{ $advance->payment_date->format('d M Y') }}</td>
-                        <td>Rs. {{ number_format($advance->amount,2) }}</td>
+                        <td>Advance: Rs. {{ number_format($advance->amount,2) }}<span class="block text-xs text-red-700">Dues deducted: Rs. {{ number_format($advance->due_recovered_amount,2) }}</span><b class="block text-emerald-700">Given: Rs. {{ number_format($advance->net_amount,2) }}</b>@if($dueRecovery)<details class="mt-2 text-xs"><summary class="cursor-pointer font-bold text-blue-700">Due breakdown</summary>@foreach($dueRecovery->allocations as $item)<p class="mt-2">{{ $item['label'] }} · {{ $item['date'] }}<span class="block">Deducted Rs. {{ number_format($item['amount'],2) }} · Due after advance Rs. {{ number_format($item['after'],2) }}</span></p>@endforeach</details>@endif</td>
                         <td>{{ $advance->account?->name ?? 'Unavailable account' }}</td>
                         <td>{{ $advance->payment_method }}</td>
                         <td>{{ $advance->deduct_month->format('M Y') }}</td>
@@ -47,7 +51,7 @@
                                                 'technician_id' => $advance->technician_id, 'staff_name' => $advance->technician?->name ?? 'Former staff',
                                                 'account_id' => $advance->account_id, 'account_name' => $advance->account?->name ?? 'Unavailable account',
                                                 'payment_date' => $advance->payment_date->toDateString(),
-                                                'funding' => $advance->funding_allocations, 'amount' => $advance->amount, 'payment_method' => $advance->payment_method,
+                                                'due_allocations' => app(\App\Services\StaffDueService::class)->choices($advance), 'funding' => $advance->funding_allocations, 'amount' => $advance->amount, 'payment_method' => $advance->payment_method,
                                                 'deduct_month' => $advance->deduct_month->format('Y-m'), 'note' => $advance->note,
                                             ];
                                         @endphp
@@ -93,7 +97,7 @@
             @method('PUT')
             <x-submission-token/>
             <input type="hidden" name="_editing_advance_id" value="{{ $editingAdvance?->id }}">
-            @include('technicians._advance-fields', ['formAdvance' => $editingAdvance, 'retainInput' => $editingAdvance && old('_editing_advance_id') == $editingAdvance->id, 'gridColumns' => ''])
+            @include('technicians._advance-fields', ['formAdvance' => $editingAdvance, 'retainInput' => $editingAdvance && old('_editing_advance_id') == $editingAdvance->id, 'gridColumns' => '', 'isAdvanceEdit' => true])
             <div class="mt-6 flex justify-end gap-3">
                 <button type="button" data-close-advance class="btn-secondary">Cancel</button>
                 <button type="submit" class="btn-primary">Save Changes</button>
@@ -124,6 +128,7 @@
                 for (const name of ['technician_id', 'payment_date', 'amount', 'account_id', 'payment_method', 'deduct_month', 'note']) {
                     form.elements.namedItem(name).value = data[name] ?? '';
                 }
+                form.dispatchEvent(new CustomEvent('staff-due-reset', {detail: {choices:data.due_allocations, advanceId:data.id}}));
                 form.querySelector('[data-outgoing-funding]').dispatchEvent(new CustomEvent('funding-reset', {detail: data.funding}));
                 dialog.showModal();
                 form.elements.namedItem('technician_id').focus();

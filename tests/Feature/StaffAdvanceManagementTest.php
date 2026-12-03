@@ -36,13 +36,16 @@ it('shows staff labels and fills the edit form with the original payment', funct
         ->assertSeeText('Office Staff')->assertSee('Edit advance '.$this->advance->number)
         ->assertSee('Delete advance '.$this->advance->number)
         ->assertDontSeeText('Select technician');
-    $this->get(route('technicians.advances.edit', $this->advance))->assertOk()
+    $response = $this->get(route('technicians.advances.edit', $this->advance))->assertOk()
         ->assertSee('data-open-on-load', false)
         ->assertSeeText('Edit Advance Payment')->assertSeeText('Save Changes')
         ->assertSee('value="2026-10-15"', false)->assertSee('value="2026-10"', false)
         ->assertSee('value="5000.00"', false)->assertSee('value="Original advance"', false)
-        ->assertSee('value="'.$this->staff->id.'" selected', false)
-        ->assertSee('value="'.$this->main->id.'" selected', false);
+        ->assertSee('value="'.$this->staff->id.'" selected', false);
+    $document = new DOMDocument;
+    @$document->loadHTML($response->getContent());
+    $xpath = new DOMXPath($document);
+    expect($xpath->query('//dialog[@id="edit-advance-dialog"]//input[@name="account_id"]')->item(0)->getAttribute('value'))->toBe((string) $this->main->id);
 });
 
 it('reopens the edit popup with submitted values after validation fails', function () {

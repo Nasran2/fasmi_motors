@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class SalaryBalanceService
 {
-    public const SOURCES = ['salary_old_balance', 'salary_overpayment', 'salary_shortfall'];
+    public const SOURCES = ['salary_old_balance', 'salary_overpayment', 'salary_shortfall', 'staff_due', 'staff_old_balance', 'staff_loan'];
 
     public function restate(array $snapshot, float $gross, float $deductions): array
     {

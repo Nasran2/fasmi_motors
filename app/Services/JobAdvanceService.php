@@ -142,8 +142,8 @@ class JobAdvanceService
             return;
         }
         $ids = collect([$invoice->id]);
-        if ($includePrevious) {
-            $ids = $ids->merge(PreviousCustomerBalance::forJob($job, $invoice)->pluck('invoice_id'));
+        if ($includePrevious && $job->show_previous_balance_on_bill) {
+            $ids = $ids->merge(PreviousCustomerBalance::selectedForJob($job, $invoice)->pluck('invoice_id'));
         }
         $invoices = Invoice::whereIn('id', $ids)->where('status', '!=', 'Cancelled')->where('invoice_type', '!=', 'Quotation')->orderBy('id')->lockForUpdate()->get()
             ->sortBy(fn ($bill) => $bill->bill_date->format('Y-m-d H:i:s').sprintf('%020d', $bill->id))->values();

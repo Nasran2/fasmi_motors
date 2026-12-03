@@ -1,4 +1,4 @@
-@props(['job', 'balances', 'due'])
+@props(['job', 'balances', 'due', 'reactiveSelection' => false])
 @if(auth()->user()->canAccess('sales.receive_payments') && $due > 0)
 @php
     $bills = $balances->filter(fn ($balance) => $balance['amount'] > 0)->map(fn ($balance) => $balance + ['is_current' => false])->values();
@@ -13,6 +13,6 @@
     }
     $bills = $bills->sortBy(fn ($bill) => $bill['sort_date'].sprintf('%020d', $bill['invoice_id']))->values();
 @endphp
-<button type="button" class="btn-secondary mt-2 text-xs" onclick="openDuePaymentModal(this)"
-    data-job-id="{{ $job->id }}" data-job-number="{{ $job->number }}" data-due="{{ $due }}" data-bills="{{ json_encode($bills) }}">Pay</button>
+<button type="button" class="btn-secondary mt-2 text-xs" @if($reactiveSelection) @click="openDuePaymentModal($el, {includePrevious: includePreviousBalance, excludedIds: [...excludedBalanceIds]})" @else onclick="openDuePaymentModal(this)" @endif
+    data-balance-selection="{{ json_encode(['includePrevious' => (bool) $job->show_previous_balance_on_bill, 'excludedIds' => $job->excluded_balance_invoice_ids ?? []]) }}" data-job-id="{{ $job->id }}" data-job-number="{{ $job->number }}" data-due="{{ $due }}" data-bills="{{ json_encode($bills) }}">Pay</button>
 @endif

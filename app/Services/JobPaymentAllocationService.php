@@ -21,7 +21,11 @@ class JobPaymentAllocationService
             }
             $ids = collect([$primary->id]);
             if ($includePrevious) {
-                $ids = $ids->merge(PreviousCustomerBalance::forJob($job, $job->invoice)->pluck('invoice_id'));
+                // Explicit payment choices override the default saved bill selection.
+                $balances = $invoiceIds !== null || $allocations !== null
+                    ? PreviousCustomerBalance::forJob($job, $job->invoice)
+                    : ($job->show_previous_balance_on_bill ? PreviousCustomerBalance::selectedForJob($job, $job->invoice) : collect());
+                $ids = $ids->merge($balances->pluck('invoice_id'));
             }
             if ($invoiceIds !== null) {
                 $ids = $ids->intersect($invoiceIds);

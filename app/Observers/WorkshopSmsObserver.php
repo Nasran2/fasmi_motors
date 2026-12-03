@@ -63,6 +63,6 @@ class WorkshopSmsObserver
     private function isReceipt(Payment $payment): bool
     {
         return $payment->status === 'Completed' && (float) $payment->amount > 0
-            && ! in_array($payment->method, ['Salary Deduction', 'Manual Clearance', 'Credit/Due'], true);
+            && ! in_array($payment->method, ['Salary Deduction', 'Manual Clearance', 'Credit/Due', 'Advance Deduction', 'Staff Due Payment'], true);
     }
 }
