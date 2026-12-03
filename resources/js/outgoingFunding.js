@@ -37,6 +37,34 @@ function refreshFunding(panel, force = false) {
     const label = panel.querySelector('[data-funding-total]');
     label.textContent = `Allocated: Rs. ${money(allocated)} / Total: Rs. ${money(total)}${allocated !== total ? ' — amounts must match' : ''}`;
     label.classList.toggle('text-red-600', allocated !== total);
+    const breakdown = panel.querySelector('[data-main-breakdown]');
+    if (breakdown) {
+        const mainOption = rows[0]?.querySelector('[data-funding-source] option[value="main"]');
+        const mainRows = rows.filter(row => ['main', 'main_cashier'].includes(row.querySelector('[data-funding-source]').value));
+        const mainAmount = mainRows.reduce((sum, row) => sum + cents(row.querySelector('[data-funding-amount]').value), 0);
+        if (mainRows.length > 0 && mainOption) {
+            const openingCap = Math.max(0, cents(mainOption.dataset.openingBalance));
+            const cashierCap = Math.max(0, cents(mainOption.dataset.cashierBalance));
+            const fromOpening = Math.min(mainAmount, openingCap);
+            const fromCashier = Math.max(0, mainAmount - fromOpening);
+            const totalCap = Math.max(0, cents(mainOption.dataset.totalBalance));
+            breakdown.hidden = false;
+            if (mainAmount === 0) {
+                breakdown.textContent = `Main available: Rs. ${money(openingCap)} opening balance + Rs. ${money(cashierCap)} today’s cashier = Rs. ${money(totalCap)}.`;
+                breakdown.classList.remove('text-red-600');
+            } else if (mainAmount > totalCap) {
+                breakdown.textContent = `Main Account has Rs. ${money(totalCap)} available (${money(openingCap)} opening + ${money(cashierCap)} today’s cashier). Short by Rs. ${money(mainAmount - totalCap)}.`;
+                breakdown.classList.add('text-red-600');
+            } else {
+                breakdown.textContent = `Main deduction: Rs. ${money(fromOpening)} opening balance${fromCashier > 0 ? ` + Rs. ${money(fromCashier)} today’s cashier` : ''} · Today cashier out: Rs. ${money(fromCashier)}.`;
+                breakdown.classList.remove('text-red-600');
+            }
+        } else {
+            breakdown.hidden = true;
+            breakdown.textContent = '';
+            breakdown.classList.remove('text-red-600');
+        }
+    }
     panel.dispatchEvent(new CustomEvent('outgoing-funding-change', {bubbles:true, detail:rows.map(row => ({source:row.querySelector('[data-funding-source]').value, amount:row.querySelector('[data-funding-amount]').value}))}));
 }
 function initializeFunding(root = document) {
@@ -94,6 +122,9 @@ function initializeFunding(root = document) {
                         option.dataset.account = item.account_id;
                         option.dataset.cashier = item.value.endsWith('_cashier') ? '1' : '0';
                         option.dataset.unavailable = item.disabled ? '1' : '0';
+                        option.dataset.openingBalance = item.opening_balance ?? item.balance;
+                        option.dataset.cashierBalance = item.cashier_balance ?? 0;
+                        option.dataset.totalBalance = item.balance;
                         option.classList.toggle('bg-slate-200', item.disabled);
                         option.classList.toggle('text-slate-400', item.disabled);
                         return option;

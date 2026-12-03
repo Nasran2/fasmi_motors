@@ -103,9 +103,6 @@ class AccountService
                 - (float) $account->transactions()->posted()->sum('debit');
             $newBalance = round($previousBalance + $credit - $debit, 2);
 
-            if ($fundingSource === 'main_cashier') {
-                $fundingSource = 'main';
-            }
             if ($accountType === 'main' && $debit > 0 && ! $fundingSource && $category !== 'invoice_revision') {
                 $fundingSource = 'main';
             }

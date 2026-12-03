@@ -55,12 +55,11 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
             return result;
         },
         get cashWithdrawal() {
-            return this.withdrawalFunding === null ? Number(this.withdrawal) || 0 : this.withdrawalFunding.filter(row => row.source.endsWith('_cashier')).reduce((sum,row) => sum + this.cents(row.amount),0) / 100;
+            if (this.withdrawalFunding === null) return Number(this.withdrawal) || 0;
+            return (this.pendingCashierWithdrawal('main') + this.pendingCashierWithdrawal('spare_parts')) / 100;
         },
         currentCashierAmount(type) {
-            const pending = this.withdrawalFunding === null
-                ? (type === 'spare_parts' ? this.cents(this.withdrawal) : 0)
-                : this.withdrawalFunding.filter(row => row.source === `${type}_cashier`).reduce((sum,row) => sum + this.cents(row.amount),0);
+            const pending = this.pendingCashierWithdrawal(type);
             return (this.cents(this.cashierFunds?.[type]) - pending) / 100;
         },
         get currentCashInHand() {
@@ -70,8 +69,16 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
             return (this.cents(this.cashierFunds?.opening) + this.cents(this.currentCashierAmount('main')) + this.cents(this.currentCashierAmount('spare_parts'))) / 100;
         },
         pendingCashierWithdrawal(type, rows = this.withdrawalFunding) {
-            return rows === null ? (type === 'spare_parts' ? this.cents(this.withdrawal) : 0)
-                : rows.filter(row => row.source === `${type}_cashier`).reduce((sum,row) => sum + this.cents(row.amount),0);
+            if (rows === null) return type === 'spare_parts' ? this.cents(this.withdrawal) : 0;
+            let total = rows.filter(row => row.source === `${type}_cashier`).reduce((sum, row) => sum + this.cents(row.amount), 0);
+            if (type === 'main') {
+                const mainOpt = this.$el?.querySelector?.('[data-funding-source] option[value="main"]');
+                if (mainOpt?.dataset?.openingBalance !== undefined) {
+                    const mainRequested = rows.filter(row => row.source === 'main').reduce((sum, row) => sum + this.cents(row.amount), 0);
+                    total += Math.max(0, mainRequested - Math.max(0, this.cents(mainOpt.dataset.openingBalance)));
+                }
+            }
+            return total;
         },
         accountAdditionBase(type) {
             return (this.cents(this.allocationConfig?.accounts?.[type]?.base) - this.withdrawalTotals[type] + this.pendingCashierWithdrawal(type)) / 100;
@@ -146,6 +153,9 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
                 const source = data.funding_options.find(item => item.value === option.value);
                 if (!source) return;
                 option.dataset.unavailable = source.disabled ? '1' : '0';
+                option.dataset.openingBalance = source.opening_balance ?? source.balance;
+                option.dataset.cashierBalance = source.cashier_balance ?? 0;
+                option.dataset.totalBalance = source.balance;
                 option.disabled = source.disabled;
                 option.textContent = `${source.label} · Rs. ${this.money(source.balance)}${source.disabled ? ' · Cashier closed' : ''}`;
             });

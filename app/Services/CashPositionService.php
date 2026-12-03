@@ -22,14 +22,20 @@ class CashPositionService
             ->where('account_id', Account::systemAccount($type)->id);
 
         if ($type === 'main') {
-            // Main account expenses and cashouts always go from the opening balance, never from the cashier.
-            // Cashier drawer movements for Main account only include incoming cash collections.
-            $query->whereNull('funding_source')
-                ->whereNull('converted_from_method')
+            // Main account opening-balance expenses remain outside the cashier drawer.
+            // Drawer movements for Main include incoming cash collections, revisions,
+            // and any overflow debits funded from today's Main cashier (main_cashier).
+            $query->whereNull('converted_from_method')
                 ->where(function ($query) {
-                    $query->where('credit', '>', 0)
-                        ->orWhere('debit', '<=', 0)
-                        ->orWhere('category', 'invoice_revision');
+                    $query->where('funding_source', 'main_cashier')
+                        ->orWhere(function ($q) {
+                            $q->whereNull('funding_source')
+                                ->where(function ($sub) {
+                                    $sub->where('credit', '>', 0)
+                                        ->orWhere('debit', '<=', 0)
+                                        ->orWhere('category', 'invoice_revision');
+                                });
+                        });
                 });
         } elseif ($type === 'washing') {
             // All washing cash receipts are credited to Main Account immediately.
@@ -42,7 +48,7 @@ class CashPositionService
 
         $query->where(function ($query) use ($bankId) {
             $query->where(function ($q) use ($bankId) {
-                $q->where(fn ($sub) => $sub->where('payment_method', 'Cash')->orWhere('account_type', 'cash')->orWhere('funding_source', 'spare_parts_cashier'))
+                $q->where(fn ($sub) => $sub->where('payment_method', 'Cash')->orWhere('account_type', 'cash')->orWhereIn('funding_source', ['spare_parts_cashier', 'main_cashier']))
                     ->where(function ($sub) use ($bankId) {
                         // If it's an account transfer, it must involve bank or cashier
                         $sub->where('reference_type', '!=', (new AccountTransfer)->getMorphClass())
@@ -51,7 +57,7 @@ class CashPositionService
                                 $transferQuery->where('reference_type', (new AccountTransfer)->getMorphClass())
                                     ->where(function ($tq) use ($bankId) {
                                         $tq->whereIn('reference_id', AccountTransfer::where(fn ($q) => $q->where('from_account_id', $bankId)->orWhere('to_account_id', $bankId))->select('id'))
-                                            ->orWhere('funding_source', 'spare_parts_cashier');
+                                            ->orWhereIn('funding_source', ['spare_parts_cashier', 'main_cashier']);
                                     });
                             });
                     });

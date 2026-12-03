@@ -58,14 +58,22 @@ class OutgoingFundingService
         $balances = $this->balances($date);
         $unavailableReason = 'No open cashier for '.$selectedDate->format('d M Y');
 
-        return collect(self::SOURCES)->except('main_cashier')->map(fn ($label, $source) => [
-            'value' => $source, 'label' => $selectedDate->isToday() ? $label : str_replace('today’s cash', $selectedDate->format('d M Y').' cash', $label),
-            'account_id' => Account::systemAccount($this->type($source))->id,
-            'balance' => $balances[$source],
-            'cashier_balance' => 0,
-            'disabled' => str_ends_with($source, '_cashier') && ! $open,
-            'disabled_reason' => str_ends_with($source, '_cashier') && ! $open ? $unavailableReason : null,
-        ])->values()->all();
+        return collect(self::SOURCES)->except('main_cashier')->map(function ($label, $source) use ($selectedDate, $balances, $open) {
+            $resolvedLabel = $source === 'main'
+                ? ($open && ($balances['main_cashier'] ?? 0) > 0 ? 'Main Account — opening + today’s cash' : 'Main Account')
+                : ($selectedDate->isToday() ? $label : str_replace('today’s cash', $selectedDate->format('d M Y').' cash', $label));
+
+            return [
+                'value' => $source,
+                'label' => $resolvedLabel,
+                'account_id' => Account::systemAccount($this->type($source))->id,
+                'balance' => $balances[$source],
+                'opening_balance' => $source === 'main' ? ($balances['main_opening'] ?? $balances['main']) : $balances[$source],
+                'cashier_balance' => $source === 'main' ? ($balances['main_cashier'] ?? 0) : ($source === 'spare_parts_cashier' ? $balances['spare_parts_cashier'] : 0),
+                'disabled' => str_ends_with($source, '_cashier') && ! $open,
+                'disabled_reason' => str_ends_with($source, '_cashier') && ! $open ? $unavailableReason : null,
+            ];
+        })->values()->all();
     }
 
     public function balances(string $date, bool $lock = false): array
@@ -97,11 +105,18 @@ class OutgoingFundingService
                 ? round($this->cashierAmount($today, $type) - ($context['snapshot']['cashier'][$type] ?? 0), 2)
                 : 0.0;
             $ledgerBalance = round((float) $account->opening_balance + $entries->sum('credit') - $entries->sum('debit'), 2);
-            // Reserve the current cycle's drawer cash only while the date's cashier is open.
-            // Once the cashier is closed (or not open), cashier drawer choices are disabled
-            // and the reconciled full account balance is available on the account.
-            $result[$type] = round($ledgerBalance - max(0, $cashierBalance), 2);
-            $result[$type.'_cashier'] = min($cashierBalance, $ledgerBalance);
+            $outsideCashier = round($ledgerBalance - max(0, $cashierBalance), 2);
+            if ($type === 'main') {
+                // Main exposes the complete account balance (opening + today's received cash),
+                // while keeping opening vs today's cashier available separately for auto-split.
+                $result['main_opening'] = $outsideCashier;
+                $result['main_cashier'] = max(0.0, round(min($cashierBalance, $ledgerBalance), 2));
+                $result['main'] = $ledgerBalance;
+            } else {
+                // Reserve the current cycle's drawer cash only while the date's cashier is open.
+                $result[$type] = $outsideCashier;
+                $result[$type.'_cashier'] = min($cashierBalance, $ledgerBalance);
+            }
         }
         $reserved = SupplierPayment::where('status', 'Hold')->where('funding_source', 'bank')->where('account_id', $accounts['bank']->id);
         $reserved = ($lock ? $reserved->lockForUpdate() : $reserved)->get()->sum('amount');
@@ -132,7 +147,16 @@ class OutgoingFundingService
                 && ($entry->payment_method === 'Cash' || $entry->account_type === 'cash')
                 && $entry->debit > 0);
 
-            return round((float) $credits->sum('credit') - (float) $revisionDebits->sum('debit') + $this->bankConvertedDrawerCash($entries), 2);
+            $mainCashierCredits = $entries->filter(fn ($entry) => $entry->status === 'active'
+                && $entry->transaction_type !== 'reversal'
+                && $entry->funding_source === 'main_cashier'
+                && $entry->credit > 0);
+            $mainCashierDebits = $entries->filter(fn ($entry) => $entry->status === 'active'
+                && $entry->transaction_type !== 'reversal'
+                && $entry->funding_source === 'main_cashier'
+                && $entry->debit > 0);
+
+            return round((float) $credits->sum('credit') - (float) $revisionDebits->sum('debit') + $this->bankConvertedDrawerCash($entries) + (float) $mainCashierCredits->sum('credit') - (float) $mainCashierDebits->sum('debit'), 2);
         }
 
         $cash = $entries->filter(fn ($entry) => $entry->status === 'active'
@@ -248,18 +272,43 @@ class OutgoingFundingService
         return array_map(fn ($row) => ['source' => $this->canonicalSource($row['source']), 'amount' => number_format((float) $row['amount'], 2, '.', '')], $rows);
     }
 
-    /** Main outgoing payments use carried funds, never cashier collections. */
+    /** Main payments spend outside/opening balance first, then spill only the overflow into today's Main cashier. */
     public function resolveMainFunding(array $rows, string $date, bool $lock = false, bool $enforceAvailability = true): array
     {
         $balances = $this->balances($date, $lock);
-        $available = (int) round($balances['main'] * 100);
+        $openingCents = max(0, (int) round($balances['main_opening'] * 100));
+        $cashierCents = max(0, (int) round($balances['main_cashier'] * 100));
+        $totalMainCents = max(0, (int) round($balances['main'] * 100));
         $requested = array_sum(array_map(fn ($row) => $this->canonicalSource($row['source']) === 'main' ? (int) round((float) $row['amount'] * 100) : 0, $rows));
-        if ($enforceAvailability && $requested > max(0, $available)) {
-            throw ValidationException::withMessages(['funding' => 'Main Account opening balance has only Rs. '.number_format(max(0, $available) / 100, 2).' available outside the cashier.']);
+
+        if ($enforceAvailability && $requested > $totalMainCents) {
+            throw ValidationException::withMessages(['funding' => 'Main Account has only Rs. '.number_format($totalMainCents / 100, 2).' available (opening Rs. '.number_format($openingCents / 100, 2).' + today’s cashier Rs. '.number_format($cashierCents / 100, 2).').']);
         }
-        return array_map(fn ($row) => array_replace($row, [
-            'source' => $this->canonicalSource($row['source']),
-        ]), $rows);
+
+        $remainingOpening = $openingCents;
+        $resolved = [];
+        foreach ($rows as $row) {
+            $source = $this->canonicalSource($row['source']);
+            if ($source !== 'main') {
+                $resolved[] = array_replace($row, ['source' => $source]);
+                continue;
+            }
+            $cents = max(0, (int) round((float) $row['amount'] * 100));
+            if ($cents === 0) {
+                continue;
+            }
+            $fromOpening = min($cents, $remainingOpening);
+            $remainingOpening -= $fromOpening;
+            $fromCashier = $cents - $fromOpening;
+            if ($fromOpening > 0) {
+                $resolved[] = array_replace($row, ['source' => 'main', 'amount' => number_format($fromOpening / 100, 2, '.', '')]);
+            }
+            if ($fromCashier > 0) {
+                $resolved[] = array_replace($row, ['source' => 'main_cashier', 'amount' => number_format($fromCashier / 100, 2, '.', '')]);
+            }
+        }
+
+        return $resolved;
     }
 
     public function post(array $rows, float $amount, string $description, Model $reference, string $method = 'Cash', $date = null, ?string $category = null, ?string $note = null, string $transactionType = 'expense', ?CashierSession $closingSession = null, bool $allowOpenDate = false): void
@@ -283,7 +332,8 @@ class OutgoingFundingService
                 if ($source !== 'bank' && $method !== 'Cash') {
                     throw ValidationException::withMessages(['funding' => 'Use Cash for Main/Spare Parts sources. Select Bank Account for bank, card or cheque payments.']);
                 }
-                $available = $this->balances($date->toDateString(), true)[$source];
+                $balances = $this->balances($date->toDateString(), true);
+                $available = $source === 'main' ? $balances['main_opening'] : $balances[$source];
                 if ((int) round($row['amount'] * 100) > (int) round($available * 100)) {
                     throw ValidationException::withMessages(['funding' => self::SOURCES[$source].' has only Rs. '.number_format(max(0, $available), 2).' available.']);
                 }

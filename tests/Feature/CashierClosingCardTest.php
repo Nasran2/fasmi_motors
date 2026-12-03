@@ -572,9 +572,11 @@ it('exposes the full reconciled main account balance on expenses after closing t
     $this->accounts->recordTransaction('main', 'income', 18200, 'Service cash', paymentMethod: 'Cash');
     $this->accounts->recordTransaction('main', 'expense', 8360, 'Early expense', paymentMethod: 'Cash', fundingSource: 'main');
 
-    // While cashier is open, today's 18,200 drawer cash is reserved for Cashier and outside-cashier Main is 2,263.
+    // While cashier is open, Main shows full balance (2,263 opening + 18,200 today's cashier = 20,463).
     $openBalances = app(OutgoingFundingService::class)->balances($today);
-    expect($openBalances['main'])->toBe(2263.0);
+    expect($openBalances['main'])->toBe(20463.0)
+        ->and($openBalances['main_opening'])->toBe(2263.0)
+        ->and($openBalances['main_cashier'])->toBe(18200.0);
 
     $summary = $this->service->summary($today);
     $this->service->close($session, [
@@ -676,4 +678,73 @@ it('keeps separate carried cash and excludes negative legacy washing from main o
     expect(Account::systemAccount('main')->balance)->toBe(19463.0)
         ->and(Account::systemAccount('washing')->balance)->toBe(0.0)
         ->and(app(OutgoingFundingService::class)->balances(today()->toDateString())['main'])->toBe(19463.0);
+});
+
+it('shows combined main balance, spends opening balance before today cashier cash, and never spills to spare parts', function () {
+    $today = today()->toDateString();
+    Account::systemAccount('main')->update(['opening_balance' => 18000]);
+    Account::systemAccount('spare_parts')->update(['opening_balance' => 100000]);
+
+    $this->service->open(0, 'Start day', separateCash: true, allocations: [
+        'main' => 18000, 'spare_parts' => 100000, 'bank' => 0, 'washing' => 0,
+    ]);
+
+    $this->accounts->recordTransaction('main', 'income', 5000, 'Today Main receipt', paymentMethod: 'Cash');
+
+    $funding = app(OutgoingFundingService::class);
+    $balances = $funding->balances($today);
+    expect($balances['main'])->toBe(23000.0)
+        ->and($balances['main_opening'])->toBe(18000.0)
+        ->and($balances['main_cashier'])->toBe(5000.0);
+
+    $this->getJson(route('funding.options', ['date' => $today]))
+        ->assertOk()
+        ->assertJsonFragment([
+            'value' => 'main',
+            'balance' => 23000,
+            'opening_balance' => 18000,
+            'cashier_balance' => 5000,
+        ]);
+
+    // Case 1: Rs. 5,000 fits inside Rs. 18,000 opening balance -> 0 cashier out.
+    $smallExpense = Expense::create([
+        'number' => 'EXP-MAIN-SMALL', 'expense_date' => today(), 'category' => 'Workshop',
+        'description' => 'Small main payout', 'account_id' => Account::systemAccount('main')->id,
+        'amount' => 5000, 'payment_method' => 'Cash', 'created_by' => auth()->id(),
+    ]);
+    $funding->post([['source' => 'main', 'amount' => 5000]], 5000, 'Small main payout', $smallExpense, 'Cash', $today, 'Workshop');
+
+    $summaryAfterSmall = $this->service->summary($today);
+    expect((float) $summaryAfterSmall['cash_paid'])->toBe(0.0)
+        ->and($summaryAfterSmall['cash_in_hand'])->toBe(5000.0)
+        ->and($funding->balances($today)['main_opening'])->toBe(13000.0)
+        ->and($funding->balances($today)['main_cashier'])->toBe(5000.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(100000.0);
+
+    // Case 2: Rs. 15,000 exceeds remaining Rs. 13,000 opening -> deducts 13,000 opening + 2,000 today cashier.
+    $overflowExpense = Expense::create([
+        'number' => 'EXP-MAIN-OVER', 'expense_date' => today(), 'category' => 'Staff Advance',
+        'description' => 'Advance overflow payout', 'account_id' => Account::systemAccount('main')->id,
+        'amount' => 15000, 'payment_method' => 'Cash', 'created_by' => auth()->id(),
+    ]);
+    $funding->post([['source' => 'main', 'amount' => 15000]], 15000, 'Advance overflow payout', $overflowExpense, 'Cash', $today, 'Staff Advance');
+
+    $summaryAfterOverflow = $this->service->summary($today);
+    expect((float) $summaryAfterOverflow['cash_paid'])->toBe(2000.0)
+        ->and($summaryAfterOverflow['cash_in_hand'])->toBe(3000.0)
+        ->and($summaryAfterOverflow['allocation_accounts']['main']['suggested_addition'])->toBe(3000.0)
+        ->and($funding->balances($today)['main'])->toBe(3000.0)
+        ->and($funding->balances($today)['main_opening'])->toBe(0.0)
+        ->and($funding->balances($today)['main_cashier'])->toBe(3000.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(100000.0);
+
+    $overLimit = Expense::create([
+        'number' => 'EXP-MAIN-TOO-HIGH', 'expense_date' => today(), 'category' => 'Workshop',
+        'description' => 'Too high', 'account_id' => Account::systemAccount('main')->id,
+        'amount' => 3001, 'payment_method' => 'Cash', 'created_by' => auth()->id(),
+    ]);
+    expect(fn () => $funding->post([['source' => 'main', 'amount' => 3001]], 3001, 'Too high', $overLimit, 'Cash', $today, 'Workshop'))
+        ->toThrow(\Illuminate\Validation\ValidationException::class);
+
+    expect(Account::systemAccount('spare_parts')->balance)->toBe(100000.0);
 });
