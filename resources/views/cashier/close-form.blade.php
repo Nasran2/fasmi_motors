@@ -39,7 +39,9 @@
                     $suggestedCash = round($accountMeta['suggested_addition'] ?? 0, 2);
                     $directCash = max(0.0, round($suggestedCash - $convertedDrawerCash, 2));
                     $todayPartsCash = max(0.0, round($suggestedCash - $openingCashPart, 2));
+                    $netAccountMovement = $type === 'main' ? $otherMovement : 0.0;
                     $ssrNote = match (true) {
+                        $type === 'main' && $otherMovement != 0 => 'Net of posted account movements. The drawer amount entered above is counted once.',
                         $openingCashPart > 0 && $nonCashAmount == 0 => '(Rs. ' . number_format($todayPartsCash, 2) . ' today’s cash + Rs. ' . number_format($openingCashPart, 2) . ' opening cashier cash)',
                         $openingCashPart > 0 && $nonCashAmount > 0 => '(Rs. ' . number_format($todayPartsCash, 2) . ' today’s cash + Rs. ' . number_format($openingCashPart, 2) . ' opening cashier cash + Rs. ' . number_format($nonCashAmount, 2) . ' bank transfer)',
                         $convertedCash > 0 && $nonCashAmount == 0 => '(Rs. ' . number_format($directCash, 2) . ' cash + Rs. ' . number_format($convertedCash, 2) . ' bank transfer from Spare Parts)',
@@ -56,22 +58,19 @@
                             <span class="block text-xs font-normal text-slate-500">(Rs. {{ number_format($accountMeta['reversed_debits'], 2) }} reversed)</span>
                         @endif
                     </span>
-                    @if($convertedCash > 0)
-                    <span class="mt-1 block text-sm text-emerald-700" x-show="cents(allocationConfig.accounts['{{ $type }}'].bank_converted_cash || 0) > 0">
-                        + Bank transfer to Main: <b>Rs. <span x-text="money(allocationConfig.accounts['{{ $type }}'].bank_converted_cash || 0)">{{ number_format($convertedCash, 2) }}</span></b>
-                    </span>
-                    @endif
                     @if($conversionDeduction > 0)
                     <span class="mt-1 block text-sm text-red-600" x-show="cents(allocationConfig.accounts['{{ $type }}'].bank_conversion_deduction || 0) > 0">
                         − Bank transfer to Main (opening): <b>Rs. <span x-text="money(allocationConfig.accounts['{{ $type }}'].bank_conversion_deduction || 0)">{{ number_format($conversionDeduction, 2) }}</span></b>
                     </span>
                     @endif
+                    @if($type !== 'main')
                     <span class="mt-1 block text-sm" :class="(allocationConfig.accounts['{{ $type }}'].other_movements || 0) >= 0 ? 'text-emerald-700' : 'text-red-600'" x-show="cents(allocationConfig.accounts['{{ $type }}'].other_movements || 0) !== 0" @if($otherMovement == 0) x-cloak @endif>
                         <span x-text="(allocationConfig.accounts['{{ $type }}'].other_movements || 0) >= 0 ? '+ Transfers / adjustments:' : '− Transfers / adjustments:'">{{ $otherMovement != 0 ? ($otherMovement > 0 ? '+ Transfers / adjustments:' : '− Transfers / adjustments:') : '' }}</span>
                         <b x-show="cents(allocationConfig.accounts['{{ $type }}'].other_movements || 0) !== 0"><span x-text="'Rs. ' + money(Math.abs(allocationConfig.accounts['{{ $type }}'].other_movements || 0))">{{ $otherMovement != 0 ? 'Rs. ' . number_format(abs($otherMovement), 2) : '' }}</span></b>
                     </span>
+                    @endif
                     <span class="mt-1 block text-sm text-slate-600">
-                        + Added today: <b>Rs. <span x-text="money(totalAddition('{{ $type }}'))">{{ number_format($suggestedCash + $nonCashAmount + $convertedCash - $convertedDrawerCash, 2) }}</span></b>
+                        + Added today: <b>Rs. <span x-text="money(totalAddition('{{ $type }}'))">{{ number_format($suggestedCash + $nonCashAmount + $convertedCash - $convertedDrawerCash + $netAccountMovement, 2) }}</span></b>
                         <span class="mt-0.5 block text-xs text-slate-500" x-show="hasAdditionNote('{{ $type }}')" x-text="additionNote('{{ $type }}')" @if($ssrNote === '') x-cloak @endif>{{ $ssrNote }}</span>
                     </span>
                     <span class="mt-3 block rounded-lg bg-emerald-50 p-3 text-base font-black text-emerald-800" aria-live="polite"><span class="flex items-start justify-between gap-2"><span>Account balance after addition: Rs. <span x-text="money(closingAccountBalance('{{ $type }}'))">{{ number_format($accountMeta['base'] + $suggestedCash, 2) }}</span></span>@if(auth()->user()->canAccess('account.daily_closing'))<button type="button" class="rounded-lg border border-emerald-300 bg-white px-3 py-1 text-sm font-bold text-emerald-900 underline" data-account-total-url="{{ route('cashier.account-total-popup', $session) }}" @click.prevent.stop="editAccountTotal('{{ $type }}', $event.currentTarget)">Edit total</button>@endif</span><span x-show="savedAccountCorrections.{{ $type }}" x-cloak class="mt-2 block text-xs font-semibold">Correction saved with its reason. Carries forward.</span></span>

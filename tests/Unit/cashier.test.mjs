@@ -163,3 +163,35 @@ test('internal Spare Parts transfer is included in Main drawer addition exactly 
     assert.equal(form.closingBalance, '1000.00');
     assert.equal(form.totalAddition('main'), 11950);
 });
+
+test('Main folds posted movements into Added today without spending drawer cash twice', () => {
+    const accounts = {
+        main: {opening:36183, base:27813, expenses:12070, other_movements:3700, suggested_addition:60550, bank_converted_cash:34950, bank_converted_drawer_cash:34950},
+        spare_parts: {base:100000, suggested_addition:9500},
+    };
+    const funds = {opening:5000, main:60550, spare_parts:4500, total:70050};
+    const form = cashierClosing({main:88363, spare_parts:104500, bank:84950}, '', 0, {}, 70050, true, [], funds, {accounts});
+
+    assert.equal(form.additions.main, '60550');
+    assert.equal(form.totalAddition('main'), 64250);
+    assert.equal(form.closingAccountBalance('main'), 88363);
+    assert.equal(form.hasAdditionNote('main'), true);
+    assert.equal(form.additionNote('main'), 'Net of posted account movements. The drawer amount entered above is counted once.');
+    assert.equal(form.allocatedCashTotal, 70050);
+    assert.equal(form.closingBalance, '0.00');
+    form.additions.main = '59550';
+    form.updateClosingBalance();
+    assert.equal(form.totalAddition('main'), 63250);
+    assert.equal(form.closingAccountBalance('main'), 87363);
+    assert.equal(form.closingBalance, '1000.00');
+
+    // Negative corrections and cents must remain signed; they are not new cash.
+    accounts.main.other_movements = -1300.25;
+    accounts.main.base = 22812.75;
+    assert.equal(form.totalAddition('main'), 58249.75);
+    assert.equal(form.closingAccountBalance('main'), 82362.75);
+    assert.equal(form.allocatedCashTotal, 69050);
+    assert.equal(form.closingBalance, '1000.00');
+    accounts.spare_parts.other_movements = 500;
+    assert.equal(form.totalAddition('spare_parts'), 9500);
+});

@@ -79,6 +79,59 @@ it('keeps the 3000 internal transfer in the drawer and adds 12950 to Main withou
         ->and((float) DailyClosing::sole()->cash_difference)->toBe(0.0);
 });
 
+it('combines Main movements in Added today while preserving the ledger drawer count and next opening', function () {
+    Account::systemAccount('main')->update(['opening_balance' => 36183]);
+    $session = $this->service->open(5000, 'Opening count', separateCash: true, allocations: [
+        'main' => 36183, 'spare_parts' => 100000, 'bank' => 50000, 'washing' => 0,
+    ]);
+    $invoice = Invoice::create([
+        'number' => 'INV-MAIN-NET-ADDITION', 'invoice_type' => 'Job Card Bill',
+        'service_amount' => 60550, 'parts_amount' => 39450, 'subtotal' => 100000, 'total' => 100000,
+        'paid_amount' => 100000, 'due_amount' => 0, 'status' => 'Paid',
+        'created_by' => auth()->id(), 'public_token' => 'main-net-addition',
+    ]);
+    foreach ([['Cash', 25600], ['Bank Transfer', 34950], ['Cash', 39450]] as $index => [$method, $amount]) {
+        $payment = $invoice->payments()->create([
+            'number' => 'NET-ADDITION-'.$index, 'amount' => $amount, 'method' => $method,
+            'paid_at' => now(), 'status' => 'Completed', 'created_by' => auth()->id(),
+        ]);
+        $this->accounts->receiveInvoicePayment($invoice, $payment);
+    }
+    $this->accounts->recordTransaction('main', 'expense', 12070, 'Account-funded expense', paymentMethod: 'Cash', fundingSource: 'main');
+    $this->accounts->recordTransaction('main', 'adjustment_increase', 3700, 'Verified carried funds correction', paymentMethod: 'Adjustment', category: 'cashier_account_balance_correction', fundingSource: 'main');
+    $summary = $this->service->summary(today()->toDateString());
+    $transactionIds = AccountTransaction::pluck('id')->all();
+
+    expect($summary['allocation_accounts']['main']['other_movements'])->toBe(3700.0)
+        ->and($summary['allocation_accounts']['main']['suggested_addition'])->toBe(60550.0)
+        ->and($summary['accounts']['main']['closing'])->toBe(88363.0)
+        ->and($summary['cashier_funds']['total'])->toBe(70050);
+    $this->get(route('cashier.index'))->assertOk()
+        ->assertSeeText('+ Added today: Rs. 64,250.00')
+        ->assertSeeText('Account balance after addition: Rs. 88,363.00')
+        ->assertSeeText('Net of posted account movements. The drawer amount entered above is counted once.')
+        ->assertDontSeeText('Transfers / adjustments: Rs. 3,700.00')
+        ->assertDontSeeText('+ Bank transfer to Main:');
+    expect(AccountTransaction::pluck('id')->all())->toBe($transactionIds);
+
+    $this->service->close($session, [
+        'owner_withdrawal' => 0, 'closing_balance' => 5000,
+        'account_additions' => ['main' => 60550, 'spare_parts' => 4500],
+        'balances' => ['bank' => 84950], 'balance_version' => $this->service->fingerprint($summary),
+    ]);
+    expect(Account::systemAccount('main')->balance)->toBe(88363.0)
+        ->and(AccountTransaction::pluck('id')->all())->toBe($transactionIds)
+        ->and((float) DailyClosing::sole()->cash_difference)->toBe(0.0)
+        ->and((float) $session->fresh()->drawer_closing_balance)->toBe(5000.0);
+    $this->travel(1)->days();
+    expect($this->service->suggestedOpening())->toBe(5000.0);
+    $next = $this->service->open(5000, 'Next opening', separateCash: true, allocations: [
+        'main' => 88363, 'spare_parts' => 104500, 'bank' => 84950, 'washing' => 0,
+    ]);
+    expect((float) $next->account_opening_balances['main'])->toBe(88363.0)
+        ->and(AccountTransaction::pluck('id')->all())->toBe($transactionIds);
+});
+
 it('routes explicit receipt destinations and counts a physical Main to Spare Parts cash transfer once', function () {
     $session = $this->service->open(7775, 'Opening count', separateCash: true, allocations: [
         'main' => 79998, 'spare_parts' => 100000, 'bank' => 50000, 'washing' => 0,
@@ -289,8 +342,8 @@ it('does not count prior-cycle cash or reversed entries or transfers as bank tra
 
     $this->get(route('cashier.index'))->assertOk()
         ->assertSeeText('Opening balance: Rs. 77,878.00')
-        ->assertSeeText('+ Transfers / adjustments: Rs. 1,500.00')
-        ->assertSeeText('+ Added today: Rs. 3,000.00')
+        ->assertDontSeeText('+ Transfers / adjustments: Rs. 1,500.00')
+        ->assertSeeText('+ Added today: Rs. 4,500.00')
         ->assertSeeText('Account balance after addition: Rs. 82,378.00')
         ->assertDontSeeText('bank transfer');
 });

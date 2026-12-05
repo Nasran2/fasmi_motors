@@ -92,10 +92,14 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
         totalAddition(type) {
             const nonCash = this.cents(this.allocationConfig?.accounts?.[type]?.non_cash_income || 0);
             const meta = this.allocationConfig?.accounts?.[type] || {};
-            return (this.cents(this.additions[type]) + nonCash + this.cents(meta.bank_converted_cash) - this.cents(meta.bank_converted_drawer_cash)) / 100;
+            // Main's displayed net addition folds in movements already held in
+            // its account base. Never add them to the editable drawer allocation.
+            const accountMovements = type === 'main' ? this.cents(meta.other_movements) : 0;
+            return (this.cents(this.additions[type]) + nonCash + this.cents(meta.bank_converted_cash) - this.cents(meta.bank_converted_drawer_cash) + accountMovements) / 100;
         },
         hasAdditionNote(type) {
             const meta = this.allocationConfig?.accounts?.[type] || {};
+            if (type === 'main' && this.cents(meta.other_movements) !== 0) return true;
             const openingCashCents = this.cents(meta.opening_cash || 0);
             if (openingCashCents > 0) {
                 const todayCashDefaultCents = Math.max(0, this.cents(meta.suggested_addition || 0) - openingCashCents);
@@ -105,6 +109,9 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
         },
         additionNote(type) {
             const meta = this.allocationConfig?.accounts?.[type] || {};
+            if (type === 'main' && this.cents(meta.other_movements) !== 0) {
+                return 'Net of posted account movements. The drawer amount entered above is counted once.';
+            }
             const nonCashCents = this.cents(meta.non_cash_income || 0);
             const openingCashCents = this.cents(meta.opening_cash || 0);
             const cashAddedCents = this.cents(this.additions[type] || 0);
