@@ -24,6 +24,7 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
         allocationConfig,
         dailyAdditionsMode: allocationConfig !== null,
         additions,
+        mainAdditionBlank: false,
         savedAccountCorrections: {main:false, spare_parts:false},
         independent: drawerExpected !== null,
         withdrawal: initialWithdrawal,
@@ -83,6 +84,18 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
         accountAdditionBase(type) {
             return (this.cents(this.allocationConfig?.accounts?.[type]?.base) - this.withdrawalTotals[type] + this.pendingCashierWithdrawal(type)) / 100;
         },
+        get mainAdditionMovement() {
+            return this.cents(this.allocationConfig?.accounts?.main?.other_movements) / 100;
+        },
+        get mainAdditionInput() {
+            return this.mainAdditionBlank ? '' : String((this.cents(this.additions.main) + this.cents(this.mainAdditionMovement)) / 100);
+        },
+        set mainAdditionInput(value) {
+            this.mainAdditionBlank = String(value).trim() === '';
+            // The visible Main amount includes posted movements. Submit only its
+            // drawer portion, since those movements are already in the ledger base.
+            this.additions.main = this.mainAdditionBlank ? '' : String((this.cents(value) - this.cents(this.mainAdditionMovement)) / 100);
+        },
         accountOtherMovements(type) {
             return (this.cents(this.accountAdditionBase(type)) - this.cents(this.allocationConfig?.accounts?.[type]?.opening)) / 100;
         },
@@ -99,7 +112,7 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
         },
         hasAdditionNote(type) {
             const meta = this.allocationConfig?.accounts?.[type] || {};
-            if (type === 'main' && this.cents(meta.other_movements) !== 0) return true;
+            if (type === 'main' && this.cents(meta.other_movements) !== 0) return false;
             const openingCashCents = this.cents(meta.opening_cash || 0);
             if (openingCashCents > 0) {
                 const todayCashDefaultCents = Math.max(0, this.cents(meta.suggested_addition || 0) - openingCashCents);
@@ -110,7 +123,7 @@ export function cashierClosing(expected, initialBalance = '', initialWithdrawal 
         additionNote(type) {
             const meta = this.allocationConfig?.accounts?.[type] || {};
             if (type === 'main' && this.cents(meta.other_movements) !== 0) {
-                return 'Net of posted account movements. The drawer amount entered above is counted once.';
+                return '';
             }
             const nonCashCents = this.cents(meta.non_cash_income || 0);
             const openingCashCents = this.cents(meta.opening_cash || 0);

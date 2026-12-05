@@ -109,7 +109,9 @@ it('combines Main movements in Added today while preserving the ledger drawer co
     $this->get(route('cashier.index'))->assertOk()
         ->assertSeeText('+ Added today: Rs. 64,250.00')
         ->assertSeeText('Account balance after addition: Rs. 88,363.00')
-        ->assertSeeText('Net of posted account movements. The drawer amount entered above is counted once.')
+        ->assertSee('x-model="mainAdditionInput" value="64250.00"', false)
+        ->assertSee('name="account_additions[main]" :value="additions.main" value="60550"', false)
+        ->assertSeeText('Included transfers / adjustments: +Rs. 3,700.00')
         ->assertDontSeeText('Transfers / adjustments: Rs. 3,700.00')
         ->assertDontSeeText('+ Bank transfer to Main:');
     expect(AccountTransaction::pluck('id')->all())->toBe($transactionIds);

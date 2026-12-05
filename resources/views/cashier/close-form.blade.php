@@ -41,7 +41,7 @@
                     $todayPartsCash = max(0.0, round($suggestedCash - $openingCashPart, 2));
                     $netAccountMovement = $type === 'main' ? $otherMovement : 0.0;
                     $ssrNote = match (true) {
-                        $type === 'main' && $otherMovement != 0 => 'Net of posted account movements. The drawer amount entered above is counted once.',
+                        $type === 'main' && $otherMovement != 0 => '',
                         $openingCashPart > 0 && $nonCashAmount == 0 => '(Rs. ' . number_format($todayPartsCash, 2) . ' today’s cash + Rs. ' . number_format($openingCashPart, 2) . ' opening cashier cash)',
                         $openingCashPart > 0 && $nonCashAmount > 0 => '(Rs. ' . number_format($todayPartsCash, 2) . ' today’s cash + Rs. ' . number_format($openingCashPart, 2) . ' opening cashier cash + Rs. ' . number_format($nonCashAmount, 2) . ' bank transfer)',
                         $convertedCash > 0 && $nonCashAmount == 0 => '(Rs. ' . number_format($directCash, 2) . ' cash + Rs. ' . number_format($convertedCash, 2) . ' bank transfer from Spare Parts)',
@@ -50,7 +50,15 @@
                         default => '',
                     };
                 @endphp
-                <label class="rounded-xl border p-4"><span class="label">Drawer cash to add to {{ $accountLabel }} · LKR</span><input name="account_additions[{{ $type }}]" type="number" step="0.01" min="0" max="999999999999.99" required class="field" x-model="additions.{{ $type }}"><input type="hidden" name="balances[{{ $type }}]" :value="closingAccountBalance('{{ $type }}').toFixed(2)">
+                <label class="rounded-xl border p-4"><span class="label">Drawer cash to add to {{ $accountLabel }} · LKR</span>
+                    @if($type === 'main')
+                    <input type="number" step="0.01" :min="mainAdditionMovement" :max="999999999999.99 + mainAdditionMovement" required class="field" x-model="mainAdditionInput" value="{{ number_format((float) old('account_additions.main', $suggestedCash) + $otherMovement, 2, '.', '') }}">
+                    <input type="hidden" name="account_additions[main]" :value="additions.main" value="{{ old('account_additions.main', $suggestedCash) }}">
+                    <span class="mt-1 block text-xs text-slate-500" x-show="cents(mainAdditionMovement) !== 0" @if($otherMovement == 0) x-cloak @endif>Included transfers / adjustments: <span x-text="(mainAdditionMovement >= 0 ? '+Rs. ' : '−Rs. ') + money(Math.abs(mainAdditionMovement))">{{ ($otherMovement >= 0 ? '+Rs. ' : '−Rs. ') . number_format(abs($otherMovement), 2) }}</span></span>
+                    @else
+                    <input name="account_additions[{{ $type }}]" type="number" step="0.01" min="0" max="999999999999.99" required class="field" x-model="additions.{{ $type }}">
+                    @endif
+                    <input type="hidden" name="balances[{{ $type }}]" :value="closingAccountBalance('{{ $type }}').toFixed(2)">
                     <span class="mt-3 block text-sm text-slate-600">Opening balance: <b>Rs. <span x-text="money(allocationConfig.accounts['{{ $type }}'].opening)">{{ number_format($accountMeta['opening'], 2) }}</span></b></span>
                     <span class="mt-1 block text-sm text-red-600" x-show="cents(allocationConfig.accounts['{{ $type }}'].expenses || 0) > 0" @if($expenseAmount <= 0) x-cloak @endif>
                         − Expenses / debits: <b>Rs. <span x-text="money(allocationConfig.accounts['{{ $type }}'].expenses || 0)">{{ number_format($expenseAmount, 2) }}</span></b>
@@ -74,7 +82,7 @@
                         <span class="mt-0.5 block text-xs text-slate-500" x-show="hasAdditionNote('{{ $type }}')" x-text="additionNote('{{ $type }}')" @if($ssrNote === '') x-cloak @endif>{{ $ssrNote }}</span>
                     </span>
                     <span class="mt-3 block rounded-lg bg-emerald-50 p-3 text-base font-black text-emerald-800" aria-live="polite"><span class="flex items-start justify-between gap-2"><span>Account balance after addition: Rs. <span x-text="money(closingAccountBalance('{{ $type }}'))">{{ number_format($accountMeta['base'] + $suggestedCash, 2) }}</span></span>@if(auth()->user()->canAccess('account.daily_closing'))<button type="button" class="rounded-lg border border-emerald-300 bg-white px-3 py-1 text-sm font-bold text-emerald-900 underline" data-account-total-url="{{ route('cashier.account-total-popup', $session) }}" @click.prevent.stop="editAccountTotal('{{ $type }}', $event.currentTarget)">Edit total</button>@endif</span><span x-show="savedAccountCorrections.{{ $type }}" x-cloak class="mt-2 block text-xs font-semibold">Correction saved with its reason. Carries forward.</span></span>
-                    <span class="mt-2 block text-xs text-slate-500">Enter only the cash you are taking out of the drawer for this account now. Posted account movements are included in the account total.</span>
+                    @if($type !== 'main')<span class="mt-2 block text-xs text-slate-500">Enter only the cash you are taking out of the drawer for this account now. Posted account movements are included in the account total.</span>@endif
                 </label>
                 @endforeach
                 <label class="rounded-xl border border-blue-200 bg-blue-50 p-4"><span class="label">Bank Account closing balance · LKR</span><input name="balances[bank]" type="number" step="0.01" min="-999999999999.99" max="999999999999.99" required class="field" x-model="balances.bank"><span class="mt-2 block text-xs text-slate-500">Automatic bank balance: Rs. <span x-text="money(expectedBalance('bank'))"></span>. Change if needed. Excluded from cash in the drawer.</span></label>
