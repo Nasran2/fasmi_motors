@@ -2,6 +2,9 @@
 
 return [
     'routes' => [
+        'owner-summary.manage' => 'account.daily_closing',
+        'owner-summary.settings' => ['account.daily_closing', 'settings.sms'],
+        'owner-summary.send' => ['account.daily_closing', 'sms.send'],
         'dashboard' => 'dashboard.view',
         'notifications.clear' => 'dashboard.view',
         'cashier.reopen' => 'account.reopen_closing',

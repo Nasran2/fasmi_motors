@@ -14,6 +14,7 @@ class JobAdvance extends Model
         return ['amount' => 'decimal:2', 'paid_at' => 'date', 'send_sms' => 'boolean', 'spare_parts_to_bank' => 'boolean'];
     }
 
+    /** @return BelongsTo<JobCard, $this> */
     public function jobCard(): BelongsTo
     {
         return $this->belongsTo(JobCard::class);

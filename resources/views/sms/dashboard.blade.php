@@ -2,7 +2,8 @@
 
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div><p class="text-xs font-extrabold uppercase tracking-[.18em] text-red-600">SMS Center</p><h1 class="page-title">SMS Dashboard</h1><p class="page-subtitle">Monitor SMS sending, delivery status, and message usage</p></div>
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
+    @if(auth()->user()->canAccess('account.daily_closing'))<a href="{{ route('owner-summary.manage') }}" class="btn-secondary">Owner Daily Summary</a>@endif
     <a href="{{ route('sms.send') }}" class="btn-primary">✉ Send SMS</a>
     <a href="{{ route('sms.logs') }}" class="btn-secondary">View All Logs</a>
   </div>

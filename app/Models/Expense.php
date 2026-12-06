@@ -34,6 +34,7 @@ class Expense extends Model
         return $this->hasOne(JobAdvance::class, 'charge_expense_id');
     }
 
+    /** @return BelongsTo<Account, $this> */
     public function account(): BelongsTo
     {
         return $this->belongsTo(Account::class);

@@ -79,6 +79,7 @@ class JobCard extends Model
         return $this->belongsTo(BikeIntake::class, 'bike_intake_id');
     }
 
+    /** @return BelongsTo<Technician, $this> */
     public function technician(): BelongsTo
     {
         return $this->belongsTo(Technician::class, 'main_technician_id');

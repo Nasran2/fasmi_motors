@@ -34,6 +34,7 @@ use App\Http\Controllers\JobPreviousBalanceController;
 use App\Http\Controllers\LeaveHolidaySettingController;
 use App\Http\Controllers\LiveBoardController;
 use App\Http\Controllers\OwnerCapitalController;
+use App\Http\Controllers\OwnerDailySummaryController;
 use App\Http\Controllers\PartsSaleController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PublicInvoiceController;
@@ -54,7 +55,15 @@ use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/login')->name('home');
 
+// A dedicated, read-only owner session; the PIN never grants staff/admin access.
+Route::get('owner-summary/{token}', [OwnerDailySummaryController::class, 'open'])->name('owner-summary.open');
+Route::post('owner-summary/{token}/unlock', [OwnerDailySummaryController::class, 'unlock'])->middleware('throttle:30,1')->name('owner-summary.unlock');
+Route::post('owner-summary/{token}/lock', [OwnerDailySummaryController::class, 'lock'])->name('owner-summary.lock');
+
 Route::middleware(['auth', 'verified', 'active.user', 'route.permission', 'cashier.open'])->group(function () {
+    Route::get('owner-daily-summary', [OwnerDailySummaryController::class, 'index'])->name('owner-summary.manage');
+    Route::post('owner-daily-summary/settings', [OwnerDailySummaryController::class, 'save'])->name('owner-summary.settings');
+    Route::post('owner-daily-summary/send', [OwnerDailySummaryController::class, 'send'])->name('owner-summary.send');
     Route::get('funding/options', FundingOptionsController::class)->name('funding.options');
     Route::get('cashier', [CashierController::class, 'index'])->name('cashier.index');
     Route::get('cashier/opening-popup', [CashierController::class, 'openingPopup'])->name('cashier.opening-popup');

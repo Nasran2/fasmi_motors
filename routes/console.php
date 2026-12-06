@@ -16,3 +16,6 @@ Artisan::command('reminders:send-due', function () {
 
 Schedule::command('reminders:send-due')->dailyAt('09:00')->withoutOverlapping();
 Schedule::command('database:backup --scheduled')->dailyAt('02:00')->withoutOverlapping();
+
+// Poll every five minutes: recover after a short outage; successful dates are never sent twice.
+Schedule::command('owner-summary:send --scheduled')->everyFiveMinutes()->timezone('Asia/Colombo')->withoutOverlapping(10);

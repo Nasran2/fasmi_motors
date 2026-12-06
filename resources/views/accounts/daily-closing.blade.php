@@ -15,6 +15,7 @@ $ledgerRoutes=[
 @endphp
 <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
     
+    <a href="{{ route('owner-summary.manage', ['date' => request('date', today()->toDateString())]) }}" class="btn-secondary">Owner summary &amp; SMS</a>
     <!-- Header -->
     <div class="mb-8">
         <div class="flex items-center gap-2 text-sm text-slate-500 mb-2">

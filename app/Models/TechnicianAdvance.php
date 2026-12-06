@@ -19,6 +19,7 @@ class TechnicianAdvance extends Model
         return number_format((float) ($value ?? $this->amount), 2, '.', '');
     }
 
+    /** @return BelongsTo<Technician, $this> */
     public function technician(): BelongsTo
     {
         return $this->belongsTo(Technician::class);
