@@ -11,7 +11,7 @@
   <div class="hero">
     <h2 class="font-bold text-lg">Delivery setup</h2>
     <p class="muted" style="margin:8px 0 15px">SMS gateway: {{ $gateway->enabled ? 'Enabled' : 'Disabled' }} · Automatic SMS: {{ $gateway->auto_sms_enabled ? 'Enabled' : 'Disabled' }} · Manual SMS: {{ $gateway->manual_sms_enabled ? 'Enabled' : 'Disabled' }}.</p>
-    @if(auth()->user()->canAccess('sms.settings'))<p class="muted" style="margin-bottom:15px"><a class="underline text-teal-700" href="{{ route('sms.settings') }}">Configure SMS gateway and credentials</a></p>@endif
+    @if(auth()->user()->canAccess('sms.settings'))<p class="muted" style="margin-bottom:15px"><a class="underline text-blue-800" href="{{ route('sms.settings') }}">Configure SMS gateway and credentials</a></p>@endif
     @if(!$settings->phone)<p class="note">Save the owner's mobile number below to start daily delivery.</p>@endif
     @if(!\App\Services\Sms\WorkshopSmsService::hasPublicBaseUrl())<p class="note">Set APP_URL to your live HTTPS address before sending. The owner must be able to open the protected link from their phone.</p>@endif
     <p class="muted" style="margin-bottom:15px">Scheduler: @if($settings->scheduler_checked_at && $settings->scheduler_checked_at->gt(now()->subMinutes(10))) Running · last checked {{ $settings->scheduler_checked_at->diffForHumans() }} @else No recent scheduler check. Configure the server's Laravel scheduler. @endif</p>
@@ -41,7 +41,7 @@
   </div>
   <div><p class="eyebrow" style="margin:0 0 12px">Preview · {{ \Carbon\Carbon::parse($date)->format('d M Y') }}</p>@include('owner-summary.cards')</div>
   <div class="hero"><h2 class="font-bold text-lg mb-3">Recent reports</h2>
-    @forelse($history as $report)<div class="row"><div class="row-title"><span>{{ $report->summary_date->format('d M Y') }}</span><span class="muted">{{ $report->sent_at ? 'SMS sent '.$report->sent_at->format('h:i A') : 'SMS not sent' }}</span></div><a class="text-teal-700 text-sm underline" target="_blank" rel="noopener noreferrer" href="{{ route('owner-summary.open', $report->token) }}">Open PIN-protected report</a></div>@empty<p class="muted">No owner summaries sent yet.</p>@endforelse
+    @forelse($history as $report)<div class="row"><div class="row-title"><span>{{ $report->summary_date->format('d M Y') }}</span><span class="muted">{{ $report->sent_at ? 'SMS sent '.$report->sent_at->format('h:i A') : 'SMS not sent' }}</span></div><a class="text-blue-800 text-sm underline" target="_blank" rel="noopener noreferrer" href="{{ route('owner-summary.open', $report->token) }}">Open PIN-protected report</a></div>@empty<p class="muted">No owner summaries sent yet.</p>@endforelse
   </div>
 </div>
 </x-layouts::app>

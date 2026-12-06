@@ -66,6 +66,7 @@ class OwnerDailySummaryController extends Controller
 
         return response()->view($authorized ? 'owner-summary.report' : 'owner-summary.pin', [
             'token' => $token, 'snapshot' => $authorized ? $report->snapshot : null,
+            'sessionExpiresAt' => $authorized ? $grant['expires'] : null,
         ])->withHeaders($this->privateHeaders());
     }
 
