@@ -32,12 +32,19 @@ class AttendanceReportSummaryService
         // Round the combined minutes once so multi-staff totals remain accurate.
         $totals['total_worked_hours'] = round(($totals['total_worked_minutes'] ?? 0) / 60, 2);
         $totals['total_ot_hours'] = round(($totals['total_ot_minutes'] ?? 0) / 60, 2);
-        $cards = [['label' => 'Total Records', 'value' => $records->count()]];
+        $cards = [];
         foreach (AttendanceSummaryCards::fromSummary($totals) as $label => $value) {
+            if ((float) $value === 0.0) {
+                continue;
+            }
             $cards[] = ['label' => $label, 'value' => in_array($label, ['Worked hours', 'OT hours'], true) ? number_format($value, 2) : $value];
         }
-        $cards[] = ['label' => 'Total OT Amount', 'value' => 'Rs. '.number_format((float) $records->sum('ot_amount'), 2)];
-        $cards[] = ['label' => 'Total Deductions', 'value' => 'Rs. '.number_format((float) $records->sum('deduction_amount'), 2)];
+        foreach (['Total OT Amount' => 'ot_amount', 'Total Deductions' => 'deduction_amount'] as $label => $column) {
+            $amount = round((float) $records->sum($column), 2);
+            if ($amount !== 0.0) {
+                $cards[] = ['label' => $label, 'value' => 'Rs. '.number_format($amount, 2)];
+            }
+        }
 
         return $cards;
     }

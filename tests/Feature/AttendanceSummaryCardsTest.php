@@ -46,15 +46,19 @@ test('attendance print cards include the payslip summary with weighted half days
     $cards = app(AttendanceReportSummaryService::class)->cards($records, Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'), $this->staff);
     $values = attendanceCardValues($cards);
     expect($values)->toMatchArray([
-        'Total Records' => 9, 'Working days' => 25.0, 'Present' => 4.5, 'Absent / unpaid' => 1.0,
+        'Working days' => 25.0, 'Present' => 4.5, 'Absent / unpaid' => 1.0,
         'Leave days' => 6.5, 'Holidays' => 1, 'Half days' => 1.0, 'Late days' => 1, 'Early leave' => 1,
         'Worked on leave' => 1, 'Worked hours' => '37.50', 'OT hours' => '3.25', 'Auto check-in' => 1,
-        'Auto checkout' => 1, 'Paid leave' => 1.0, 'Total OT Amount' => 'Rs. 650.00', 'Total Deductions' => 'Rs. 0.00',
-    ]);
+        'Auto checkout' => 1, 'Paid leave' => 1.0, 'Total OT Amount' => 'Rs. 650.00',
+    ])->not->toHaveKeys(['Total Records', 'Total Deductions']);
     $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
     $sheet = TechnicianSalarySheet::where('technician_id', $this->staff->id)->sole();
     foreach (AttendanceSummaryCards::fromSalarySheet($sheet) as $label => $value) {
-        expect((float) str_replace(',', '', (string) $values[$label]))->toBe((float) $value);
+        if ((float) $value !== 0.0) {
+            expect((float) str_replace(',', '', (string) $values[$label]))->toBe((float) $value);
+        } else {
+            expect($values)->not->toHaveKey($label);
+        }
     }
     TechnicianAttendance::where('status', 'Half Day')->update(['status' => 'Absent']);
     expect(AttendanceSummaryCards::fromSalarySheet($sheet)['Half days'])->toBe(1.0);
@@ -71,8 +75,8 @@ test('filtered export cards use only the requested staff dates and status', func
     $this->get(route('technicians.attendance.export', ['filter_type' => 'range', 'from' => '2026-11-01', 'to' => '2026-11-03',
         'technician' => $this->staff->id, 'status' => 'Half Day', 'format' => 'pdf']))->assertOk()->assertHeader('content-type', 'application/pdf');
     $values = attendanceCardValues($captured['attendanceCards']);
-    expect($values)->toMatchArray(['Total Records' => 1, 'Working days' => 3.0, 'Present' => .5, 'Half days' => 1.0,
-        'Worked hours' => '4.00', 'OT hours' => '0.00', 'Paid leave' => 0.0, 'Absent / unpaid' => 0.0]);
+    expect($values)->toBe(['Working days' => 3.0, 'Present' => .5, 'Leave days' => .5, 'Half days' => 1.0,
+        'Worked hours' => '4.00']);
     expect($captured['records'])->toHaveCount(1)->and($captured['records']->first()->technician_id)->toBe($this->staff->id);
 });
 
@@ -83,9 +87,10 @@ test('all staff totals add each staff member once and empty selected staff still
     $from = Carbon::parse('2026-11-01');
     $to = Carbon::parse('2026-11-30');
     $all = attendanceCardValues($service->cards(TechnicianAttendance::with('technician')->get(), $from, $to));
-    expect($all)->toMatchArray(['Total Records' => 10, 'Working days' => 50.0, 'Present' => 5.5, 'Worked hours' => '47.50']);
+    expect($all)->toMatchArray(['Working days' => 50.0, 'Present' => 5.5, 'Worked hours' => '47.50'])->not->toHaveKey('Total Records');
     $empty = attendanceCardValues($service->cards(collect(), $from, $to, $other));
-    expect($empty)->toMatchArray(['Total Records' => 0, 'Working days' => 25.0, 'Present' => 0.0, 'Half days' => 0.0, 'Worked hours' => '0.00']);
+    expect($empty)->toBe(['Working days' => 25.0, 'Leave days' => 5.0, 'Holidays' => 1]);
+    expect($service->cards(collect(), $from, $to))->toBe([]);
 
     $minuteRows = TechnicianAttendance::with('technician')->where('date', '2026-11-02')->get();
     foreach ($minuteRows as $row) {
