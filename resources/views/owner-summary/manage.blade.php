@@ -14,7 +14,7 @@
     @if(auth()->user()->canAccess('sms.settings'))<p class="muted" style="margin-bottom:15px"><a class="underline text-blue-800" href="{{ route('sms.settings') }}">Configure SMS gateway and credentials</a></p>@endif
     @if(!$settings->phone)<p class="note">Save the owner's mobile number below to start daily delivery.</p>@endif
     @if(!\App\Services\Sms\WorkshopSmsService::hasPublicBaseUrl())<p class="note">Set APP_URL to your live HTTPS address before sending. The owner must be able to open the protected link from their phone.</p>@endif
-    <p class="muted" style="margin-bottom:15px">Scheduler: @if($settings->scheduler_checked_at && $settings->scheduler_checked_at->gt(now()->subMinutes(10))) Running · last checked {{ $settings->scheduler_checked_at->diffForHumans() }} @else No recent scheduler check. Configure the server's Laravel scheduler. @endif</p>
+    <p class="muted" style="margin-bottom:15px">Scheduler: @if($settings->scheduler_checked_at && $settings->scheduler_checked_at->gt(now()->subMinutes(20))) Running · last checked {{ $settings->scheduler_checked_at->diffForHumans() }} @else No recent scheduler check. Configure the server's Laravel scheduler. @endif</p>
     @if(auth()->user()->canAccess('settings.sms'))
     <form method="POST" action="{{ route('owner-summary.settings') }}" class="space-y-4">
       @csrf

@@ -18,6 +18,7 @@ use App\Support\StaffWorkSchedule;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -56,12 +57,13 @@ class SalaryCalculationService
         ];
     }
 
-    public function getAttendanceSummary(int $technicianId, CarbonInterface|string $periodStart, CarbonInterface|string|null $periodEnd = null): array
+    public function getAttendanceSummary(int $technicianId, CarbonInterface|string $periodStart, CarbonInterface|string|null $periodEnd = null, ?Collection $records = null): array
     {
         $start = Carbon::parse($periodStart)->startOfDay();
         $end = $periodEnd ? Carbon::parse($periodEnd)->startOfDay() : $start->copy()->endOfMonth();
-        $records = TechnicianAttendance::where('technician_id', $technicianId)
-            ->whereBetween('date', [$start, $end])->get();
+        $records = $records !== null
+            ? $records->filter(fn (TechnicianAttendance $row) => $row->technician_id == $technicianId && $row->date->betweenIncluded($start, $end))
+            : TechnicianAttendance::where('technician_id', $technicianId)->whereBetween('date', [$start, $end])->get();
         $holidayDates = HolidayDate::whereBetween('holiday_date', [$start, $end])
             ->where('is_active', true)->where('is_leave_enabled', true)->get()
             ->keyBy(fn (HolidayDate $holiday) => $holiday->holiday_date->toDateString());

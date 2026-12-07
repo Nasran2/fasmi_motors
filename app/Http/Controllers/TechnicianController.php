@@ -23,6 +23,7 @@ use App\Services\AccountService;
 use App\Services\AttendanceCalculationService;
 use App\Services\AttendanceImportService;
 use App\Services\AttendanceRecalculationService;
+use App\Services\AttendanceReportSummaryService;
 use App\Services\AttendanceTimingPenaltyService;
 use App\Services\HolidayService;
 use App\Services\JobCommissionService;
@@ -271,6 +272,7 @@ class TechnicianController extends Controller
             $records = $query->get();
             $pdf = PrintDocument::pdf('technicians.exports.attendance-pdf', [
                 'records' => $records,
+                'attendanceCards' => app(AttendanceReportSummaryService::class)->cards($records, $from, $to, $technician),
                 'from' => $from,
                 'to' => $to,
                 'technician' => $technician,

@@ -8,16 +8,13 @@
     $technician ? 'Staff: ' . $technician->name : null,
     $status ? 'Status: ' . $status : null,
   ])),
-  'summary' => [
-    ['label' => 'Total Records', 'value' => $records->count()],
-    ['label' => 'Present', 'value' => $records->whereIn('status', ['Present', 'Late', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Early Leave', 'Auto Closed', 'Worked on Leave Day'])->count()],
-    ['label' => 'Absent / Leave', 'value' => $records->whereIn('status', ['Absent', 'No Pay Leave', 'Leave', 'Paid Leave'])->count()],
-    ['label' => 'Total OT Hours', 'value' => number_format((float) $records->sum('ot_hours'), 2) . ' hrs'],
-    ['label' => 'Total OT Amount', 'value' => 'Rs. ' . number_format((float) $records->sum('ot_amount'), 2)],
-    ['label' => 'Total Deductions', 'value' => 'Rs. ' . number_format((float) $records->sum('deduction_amount'), 2)],
-  ],
+  'summaryColumns' => 6,
+  'summary' => $attendanceCards,
 ])
-<table class="document-table">
+<style>
+  .attendance-records th, .attendance-records td { padding: 1.25px 3.5px; }
+</style>
+<table class="document-table attendance-records">
   <thead>
     <tr>
       <th style="width: 9%;">Date</th>

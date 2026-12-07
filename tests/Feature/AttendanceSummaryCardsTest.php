@@ -1,0 +1,109 @@
+<?php
+
+use App\Models\HolidayDate;
+use App\Models\SalarySetting;
+use App\Models\Technician;
+use App\Models\TechnicianAttendance;
+use App\Models\TechnicianSalarySheet;
+use App\Models\User;
+use App\Services\AttendanceReportSummaryService;
+use App\Support\AttendanceSummaryCards;
+use Carbon\Carbon;
+
+beforeEach(function () {
+    $this->travelTo('2026-12-01 12:00:00');
+    $this->actingAs(User::factory()->create());
+    $this->settings = SalarySetting::firstOrCreate([]);
+    $this->settings->update(['work_days' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Saturday', 'Sunday'],
+        'late_deduction_type' => 'Fixed amount', 'early_leave_deduction_type' => 'Fixed amount', 'enable_half_day' => false]);
+    $this->staff = Technician::create(['name' => 'Summary Staff', 'phone' => '0771009090', 'salary_type' => 'Monthly',
+        'salary_period_mode' => 'normal_calendar', 'basic_salary' => 30000, 'daily_salary' => 1000,
+        'commission_type' => 'Manual only', 'epf_eligible' => false, 'etf_eligible' => false, 'active' => true]);
+    HolidayDate::create(['holiday_name' => 'Test public holiday', 'holiday_date' => '2026-11-12', 'holiday_type' => 'Public Holiday', 'is_active' => true, 'is_leave_enabled' => true]);
+    foreach ([
+        ['2026-11-01', 'Present', 540, ['in_time' => '08:00', 'out_time' => '17:00', 'ot_minutes' => 15, 'ot_hours' => .25, 'ot_amount' => 50, 'is_auto_checkin' => true]],
+        ['2026-11-02', 'Half Day', 240, []],
+        ['2026-11-03', 'Late', 480, ['in_time' => '09:01', 'out_time' => '17:00', 'late_minutes' => 61]],
+        ['2026-11-04', 'Early Leave', 450, ['in_time' => '08:00', 'out_time' => '15:30', 'early_leave_minutes' => 90, 'is_auto_checkout' => true]],
+        ['2026-11-05', 'Paid Leave', 0, []],
+        ['2026-11-06', 'Weekly Leave', 0, ['is_leave_day' => true, 'leave_type' => 'Weekly Leave']],
+        ['2026-11-07', 'Absent', 0, []],
+        ['2026-11-12', 'Holiday', 0, ['is_leave_day' => true, 'leave_type' => 'Public Holiday']],
+        ['2026-11-13', 'Worked on Leave Day', 540, ['worked_on_leave_day' => true, 'is_leave_day' => true, 'ot_minutes' => 180, 'ot_hours' => 3, 'ot_amount' => 600]],
+    ] as [$date, $status, $minutes, $extra]) {
+        TechnicianAttendance::create($extra + ['technician_id' => $this->staff->id, 'date' => $date, 'status' => $status,
+            'working_minutes' => $minutes, 'working_hours' => $minutes / 60, 'created_by' => auth()->id()]);
+    }
+});
+
+function attendanceCardValues(array $cards): array
+{
+    return collect($cards)->pluck('value', 'label')->all();
+}
+
+test('attendance print cards include the payslip summary with weighted half days and calendar totals', function () {
+    $records = TechnicianAttendance::with('technician')->get();
+    $cards = app(AttendanceReportSummaryService::class)->cards($records, Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'), $this->staff);
+    $values = attendanceCardValues($cards);
+    expect($values)->toMatchArray([
+        'Total Records' => 9, 'Working days' => 25.0, 'Present' => 4.5, 'Absent / unpaid' => 1.0,
+        'Leave days' => 6.5, 'Holidays' => 1, 'Half days' => 1.0, 'Late days' => 1, 'Early leave' => 1,
+        'Worked on leave' => 1, 'Worked hours' => '37.50', 'OT hours' => '3.25', 'Auto check-in' => 1,
+        'Auto checkout' => 1, 'Paid leave' => 1.0, 'Total OT Amount' => 'Rs. 650.00', 'Total Deductions' => 'Rs. 0.00',
+    ]);
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
+    $sheet = TechnicianSalarySheet::where('technician_id', $this->staff->id)->sole();
+    foreach (AttendanceSummaryCards::fromSalarySheet($sheet) as $label => $value) {
+        expect((float) str_replace(',', '', (string) $values[$label]))->toBe((float) $value);
+    }
+    TechnicianAttendance::where('status', 'Half Day')->update(['status' => 'Absent']);
+    expect(AttendanceSummaryCards::fromSalarySheet($sheet)['Half days'])->toBe(1.0);
+    $this->get(route('technicians.salaries.slip', $sheet))->assertOk()->assertSeeText('Half days')->assertSeeText('Working days');
+});
+
+test('filtered export cards use only the requested staff dates and status', function () {
+    $other = Technician::create(['name' => 'Other staff', 'phone' => '0771009091', 'salary_type' => 'Monthly', 'basic_salary' => 30000]);
+    TechnicianAttendance::create(['technician_id' => $other->id, 'date' => '2026-11-02', 'status' => 'Present', 'working_minutes' => 600, 'working_hours' => 10, 'created_by' => auth()->id()]);
+    $captured = null;
+    view()->composer('technicians.exports.attendance-pdf', function ($view) use (&$captured) {
+        $captured = $view->getData();
+    });
+    $this->get(route('technicians.attendance.export', ['filter_type' => 'range', 'from' => '2026-11-01', 'to' => '2026-11-03',
+        'technician' => $this->staff->id, 'status' => 'Half Day', 'format' => 'pdf']))->assertOk()->assertHeader('content-type', 'application/pdf');
+    $values = attendanceCardValues($captured['attendanceCards']);
+    expect($values)->toMatchArray(['Total Records' => 1, 'Working days' => 3.0, 'Present' => .5, 'Half days' => 1.0,
+        'Worked hours' => '4.00', 'OT hours' => '0.00', 'Paid leave' => 0.0, 'Absent / unpaid' => 0.0]);
+    expect($captured['records'])->toHaveCount(1)->and($captured['records']->first()->technician_id)->toBe($this->staff->id);
+});
+
+test('all staff totals add each staff member once and empty selected staff still has calendar working days', function () {
+    $other = Technician::create(['name' => 'Second staff', 'phone' => '0771009092', 'salary_type' => 'Monthly', 'basic_salary' => 30000]);
+    TechnicianAttendance::create(['technician_id' => $other->id, 'date' => '2026-11-02', 'status' => 'Present', 'working_minutes' => 600, 'working_hours' => 10, 'created_by' => auth()->id()]);
+    $service = app(AttendanceReportSummaryService::class);
+    $from = Carbon::parse('2026-11-01');
+    $to = Carbon::parse('2026-11-30');
+    $all = attendanceCardValues($service->cards(TechnicianAttendance::with('technician')->get(), $from, $to));
+    expect($all)->toMatchArray(['Total Records' => 10, 'Working days' => 50.0, 'Present' => 5.5, 'Worked hours' => '47.50']);
+    $empty = attendanceCardValues($service->cards(collect(), $from, $to, $other));
+    expect($empty)->toMatchArray(['Total Records' => 0, 'Working days' => 25.0, 'Present' => 0.0, 'Half days' => 0.0, 'Worked hours' => '0.00']);
+
+    $minuteRows = TechnicianAttendance::with('technician')->where('date', '2026-11-02')->get();
+    foreach ($minuteRows as $row) {
+        $row->working_minutes = 1;
+        $row->ot_minutes = 1;
+    }
+    $minutes = attendanceCardValues($service->cards($minuteRows, $from, $to));
+    expect($minutes)->toMatchArray(['Worked hours' => '0.03', 'OT hours' => '0.03']);
+});
+
+test('attendance cards include half days converted from late occurrences without changing payroll records', function () {
+    $this->settings->update(['late_deduction_type' => 'Half day per occurrences', 'enable_late_deduction' => true, 'late_occurrences_per_half_day' => 3]);
+    foreach (['2026-11-08', '2026-11-09'] as $date) {
+        TechnicianAttendance::create(['technician_id' => $this->staff->id, 'date' => $date, 'status' => 'Late', 'in_time' => '09:01',
+            'out_time' => '17:00', 'late_minutes' => 61, 'working_minutes' => 480, 'working_hours' => 8, 'created_by' => auth()->id()]);
+    }
+    $before = TechnicianAttendance::orderBy('id')->get()->toArray();
+    $cards = attendanceCardValues(app(AttendanceReportSummaryService::class)->cards(TechnicianAttendance::with('technician')->get(), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'), $this->staff));
+    expect($cards)->toMatchArray(['Half days' => 2.0, 'Present' => 6.0, 'Late days' => 3, 'Leave days' => 7.0]);
+    expect(TechnicianAttendance::orderBy('id')->get()->toArray())->toBe($before)->and(TechnicianSalarySheet::count())->toBe(0);
+});

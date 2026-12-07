@@ -48,6 +48,14 @@ If the other application schedules must remain off, schedule only the owner task
 */5 * * * * cd /home/account/fasmir_motors && /usr/bin/php artisan owner-summary:send --scheduled >> storage/logs/owner-summary-scheduler.log 2>&1
 ```
 
+For hosting with a **15-minute minimum** (including the Fasmir Motors live hosting), use the owner-only job below in cPanel. Set Minute to `*/15` and Hour, Day, Month and Weekday to `*`. The command field contains only the text after the five schedule fields. Use the PHP version assigned to the domain in MultiPHP Manager:
+
+```cron
+*/15 * * * * cd /home/fasmirmo/public_html/demo.fasmirmotors.lk && /usr/local/bin/ea-php84 artisan owner-summary:send --scheduled >> storage/logs/owner-summary-scheduler.log 2>&1
+```
+
+A 15-minute schedule includes the 8:00 PM tick. Its successful heartbeat stays healthy for 20 minutes. Do not configure both this job and another scheduler for the same task.
+
 Use one approach. The owner command checks Sri Lanka time, starts at **8:00 PM Asia/Colombo**, and catches up later that evening after a brief outage. A successful automatic send is not repeated for the same date. Provider failures retry at 15-minute intervals, at most three attempts per date, then require a manual send after fixing the gateway. Check the scheduler heartbeat on the setup screen and delivery status in SMS Logs. A sleeping or offline computer cannot deliver SMS; production scheduling belongs on an always-running server.
 
 Manual sends accept a date on or before today, always save a fresh report snapshot, and do not suppress the automatic evening send. Existing links retain their original snapshots. Parts-only sales use bill dates; receipts use payment dates and exclude non-cash staff deductions and already received advances, which appear separately. Queue and stock figures reflect report generation time rather than a reconstructed historical closing balance.

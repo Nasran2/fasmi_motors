@@ -213,3 +213,12 @@ test('explicit job receipt destinations override the usual service and parts all
     expect($snapshot['sections']['job_payments']['total'])->toBe(1200.0)
         ->and($snapshot['job_allocation'])->toBe(['main' => 300.0, 'spare_parts' => 200.0, 'washing' => 0.0, 'bank' => 700.0]);
 });
+
+test('a fifteen minute hosting cron remains healthy between expected runs', function () {
+    $this->actingAs($this->user);
+    OwnerSummarySetting::instance()->update(['scheduler_checked_at' => now()->subMinutes(15)]);
+    $this->get(route('owner-summary.manage'))->assertOk()->assertSeeText('Scheduler: Running');
+    $this->travel(6)->minutes();
+    $this->get(route('owner-summary.manage'))->assertOk()->assertSeeText('No recent scheduler check.');
+    Http::assertNothingSent();
+});

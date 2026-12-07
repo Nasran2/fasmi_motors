@@ -196,26 +196,7 @@
         <h2 class="border-b pb-2 font-black text-blue-700 uppercase tracking-wider text-xs">Attendance & Activity</h2>
         <div class="salary-attendance-grid mt-3 grid grid-cols-3 gap-3 text-sm sm:grid-cols-6">
           @php
-              $holidayDays = (int) $sheet->public_holiday_days + (int) $sheet->poya_holiday_days + (int) $sheet->custom_holiday_days;
-              $autoCheckinDays = (int) ($sheet->auto_checkin_days ?? data_get($sheet->calculation_snapshot, 'attendance_summary.auto_checkin_days', collect(data_get($sheet->calculation_snapshot, 'attendance_records', []))->where('is_auto_checkin', true)->count()));
-              $attendanceItems = [
-                  'Working days' => 0 + (float) $sheet->total_working_days,
-                  'Present' => 0 + (float) $sheet->total_present_days,
-                  'Absent / unpaid' => 0 + (float) $sheet->total_absent_days,
-                  'Leave days' => 0 + (float) $sheet->leave_days,
-                  'Holidays' => $holidayDays,
-                  'Half days' => 0 + (float) $sheet->half_days,
-                  'Late days' => (int) $sheet->late_days,
-                  'Early leave' => (int) $sheet->early_leave_days,
-                  'Worked on leave' => (int) $sheet->worked_on_leave_days,
-                  'Worked hours' => 0 + (float) $sheet->total_worked_hours,
-                  'OT hours' => 0 + (float) $sheet->total_ot_hours,
-                  'Auto check-in' => $autoCheckinDays,
-                  'Auto checkout' => (int) $sheet->auto_checkout_days,
-              ];
-              if ($paidLeaveDays > 0) {
-                  $attendanceItems['Paid leave'] = 0 + (float) $paidLeaveDays;
-              }
+              $attendanceItems = \App\Support\AttendanceSummaryCards::fromSalarySheet($sheet);
           @endphp
           @foreach($attendanceItems as $label => $value)
           <div class="salary-attendance-item rounded-xl bg-blue-50 p-3 flex flex-col items-center justify-center text-center">

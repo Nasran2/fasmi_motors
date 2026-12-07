@@ -43,7 +43,9 @@
     @if($filters ?? '')<p class="document-filters">{{ $filters }}</p>@endif
     @if($summary ?? [])
     @php
-      if ($compact && $orientation === 'landscape' && count($summary) <= 6) {
+      if (isset($summaryColumns)) {
+        $summaryRows = array_map(fn ($row) => array_pad($row, max(1, min(6, (int) $summaryColumns)), null), array_chunk($summary, max(1, min(6, (int) $summaryColumns))));
+      } elseif ($compact && $orientation === 'landscape' && count($summary) <= 6) {
         $summaryRows = [$summary];
       } elseif (count($summary) === 5) {
         $summaryRows = [array_slice($summary, 0, 2), array_slice($summary, 2)];
@@ -52,7 +54,7 @@
       }
     @endphp
     @foreach($summaryRows as $summaryRow)
-    <table class="document-summary" role="presentation"><tbody><tr>@foreach($summaryRow as $item)<td><div class="summary-label">{{ $item['label'] }}</div><div class="summary-value">{{ $item['value'] }}</div></td>@endforeach</tr></tbody></table>
+    <table class="document-summary" role="presentation"><tbody><tr>@foreach($summaryRow as $item)@if($item)<td><div class="summary-label">{{ $item['label'] }}</div><div class="summary-value">{{ $item['value'] }}</div></td>@else<td style="border:0;"></td>@endif@endforeach</tr></tbody></table>
     @endforeach
     @endif
     {{ $slot }}
