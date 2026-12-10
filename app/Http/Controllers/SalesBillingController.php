@@ -159,7 +159,7 @@ class SalesBillingController extends Controller
 
         return view('sales.parts-sales', [
             'customers' => Customer::where('active', true)->orderBy('name')->get(['id', 'name', 'phone']),
-            'technicians' => Technician::where('active', true)->orderBy('name')->get(['id', 'name']),
+            'technicians' => Technician::where('active', true)->orderBy('name')->get(['id', 'name', 'phone']),
             'stores' => Store::where('active', true)->orderByDesc('is_default')->get(['id', 'name']),
             'accounts' => Account::where('active', true)->get(['id', 'name', 'code', 'type']),
             'categories' => $categories,

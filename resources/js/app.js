@@ -1,4 +1,5 @@
 import './outgoingFunding';
+import './posCustomerPicker';
 import './jobListSearch';
 import './printing';
 import './partsSaleEdit';

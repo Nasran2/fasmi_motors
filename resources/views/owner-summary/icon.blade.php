@@ -1,5 +1,6 @@
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 @switch($name)
+  @case('account_balances')<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12M13 13h4M13 17h4M7 6h.01M11 6h.01"/>@break
   @case('intakes')<circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="m5 17 5-9 5 9H5m5-9h5l4 9M8 5h4M15 8l2-3h3"/>@break
   @case('parts_sales')<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5"/>@break
   @case('job_payments')<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 10h18M7 15h3M7 3v4M17 3v4"/>@break

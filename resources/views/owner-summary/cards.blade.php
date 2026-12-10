@@ -56,6 +56,9 @@
       @endif
     </div>
   </details>
+  @if($key === 'job_payments' || ($key === 'parts_sales' && !isset($snapshot['sections']['job_payments'])))
+    @include('owner-summary.account-balances')
+  @endif
 @endforeach
 </div>
 <details class="report-help">

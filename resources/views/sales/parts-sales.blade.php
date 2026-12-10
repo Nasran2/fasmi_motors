@@ -188,19 +188,37 @@
             <!-- Customer Section -->
             <div class="p-4 border-b border-slate-100 flex flex-col gap-3">
                 <div class="flex gap-2">
-                    <div class="relative min-w-0 flex-1">
-                        <select id="pos-customer-select" class="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-4 text-sm font-bold text-slate-800 outline-none focus:border-red-400 focus:ring-4 focus:ring-red-50 transition appearance-none" x-model="cart.customerId" title="Select customer or staff (Alt+Y)">
+                    <div class="relative min-w-0 flex-1" x-data="posCustomerPicker()" @click.outside="close()">
+                        <select id="pos-customer-select" x-ref="select" x-show="false" tabindex="-1" aria-hidden="true" class="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-4 text-sm font-bold text-slate-800" x-model="cart.customerId" title="Select customer or staff (Alt+Y)">
                             <option value="">Walk-in Customer</option>
                             <option value="new" x-show="cart.customerName" x-text="'New: ' + cart.customerName"></option>
                             <optgroup label="Staff purchases · pay now or save due">
                                 @foreach($technicians as $staff)
-                                    <option value="staff:{{ $staff->id }}">Staff: {{ $staff->name }}</option>
+                                    <option value="staff:{{ $staff->id }}" data-kind="staff">Staff: {{ $staff->name }}{{ $staff->phone ? ' — '.$staff->phone : '' }}</option>
                                 @endforeach
                             </optgroup>
                             @foreach($customers as $customer)
                                 <option value="{{ $customer->id }}">{{ $customer->name }} — {{ $customer->phone }}</option>
                             @endforeach
                         </select>
+                        <div x-cloak>
+                            <input id="pos-customer-search" x-ref="search" type="text" role="combobox" aria-label="Search customer or staff" aria-autocomplete="list" aria-controls="pos-customer-results" :aria-expanded="open" :aria-activedescendant="open && matches.length ? 'pos-customer-option-'+activeIndex : null" autocomplete="off" placeholder="Search name or phone…"
+                                :value="open ? query : selectedLabel" @focus="show()" @input="query=$event.target.value; activeIndex=0; open=true" @blur="close()"
+                                @keydown.arrow-down.prevent="move(1)" @keydown.arrow-up.prevent="move(-1)" @keydown.enter.prevent.stop="chooseActive()" @keydown.escape.prevent.stop="close()"
+                                class="noinput w-full h-11 border rounded-xl pl-4 pr-10 text-sm font-bold text-slate-800 outline-none focus:border-red-400 focus:ring-4 focus:ring-red-50 transition"
+                                :class="staffSelected ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'">
+                            <div id="pos-customer-results" x-ref="results" x-show="open" role="listbox" aria-label="Customer and staff results" class="absolute inset-x-0 top-full z-50 mt-2 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                                <template x-for="(option,index) in matches" :key="option.value">
+                                    <button type="button" role="option" :id="'pos-customer-option-'+index" :data-option-index="index" :aria-selected="String(cart.customerId) === option.value" :data-customer-kind="option.staff ? 'staff' : 'customer'" @mousedown.prevent @click="choose(option)" @mousemove="activeIndex=index" tabindex="-1"
+                                        class="mb-1 flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-3 text-left text-sm"
+                                        :class="[option.staff ? 'bg-amber-50 text-amber-950 border-amber-100' : 'bg-white text-slate-800 border-transparent', activeIndex === index ? 'ring-2 ring-inset ring-red-400' : '']">
+                                        <span class="min-w-0 break-words" x-text="option.label"></span><span x-show="option.staff" class="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[10px] font-black text-amber-900">STAFF</span>
+                                    </button>
+                                </template>
+                                <p x-show="!matches.length" class="px-3 py-4 text-sm text-slate-500" role="status">No matching customer or staff.</p>
+                                <p x-show="matches.length === 80" class="px-3 py-2 text-xs text-slate-500">Type more to narrow the results.</p>
+                            </div>
+                        </div>
                         <div class="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400">
                             <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
                         </div>
@@ -1017,7 +1035,7 @@
                         f: () => { this.cart.discountType = 'fixed'; this.recalculateTotals(); },
                         e: () => { this.cart.discountType = 'percent'; this.recalculateTotals(); },
                         t: () => document.getElementById('pos-store-select')?.focus(),
-                        y: () => document.getElementById('pos-customer-select')?.focus(),
+                        y: () => document.getElementById('pos-customer-search')?.focus(),
                         a: () => this.openNewCustomer(),
                         n: () => { if (!this.isHelmetShop) this.openNote('internal'); },
                         u: () => { if (!this.isHelmetShop) this.openNote('customer'); },

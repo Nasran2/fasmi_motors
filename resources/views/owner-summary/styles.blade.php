@@ -68,6 +68,19 @@
 .os .account-share.washing .account-label::before { background:#c58a19; }
 .os .account-share strong { display:block; font-size:clamp(13px,3.2vw,17px); line-height:1.4; font-weight:750; font-variant-numeric:tabular-nums; letter-spacing:-.025em; overflow-wrap:anywhere; }
 .os .account-share strong small { font-size:9px; font-weight:500; color:var(--muted); margin-right:2px; letter-spacing:0; }
+.os .account-finals { margin-top:18px; }
+.os .account-finals strong { font-size:clamp(20px,4vw,28px); }
+.os .account-ledgers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; padding-top:20px; padding-bottom:20px; }
+.os .account-ledger { min-width:0; }
+.os .account-ledger h3 { margin:0 0 12px; font-size:15px; color:var(--navy); }
+.os .account-ledger dl { margin:0; }
+.os .account-line { display:flex; justify-content:space-between; gap:14px; border-bottom:1px solid var(--line); padding:10px 0; font-size:12px; }
+.os .account-line dt { color:var(--muted); }
+.os .account-line dd { margin:0; flex-shrink:0; font-variant-numeric:tabular-nums; font-weight:650; }
+.os .account-total { background:#f0f7f3; font-weight:750; padding:12px 8px; border-radius:6px; }
+.os .account-total dt { color:var(--navy); }
+.os .account-balance-note { grid-column:1/-1; margin:0; color:var(--muted); font-size:11px; line-height:1.7; padding:12px; }
+@media(max-width:600px){.os .account-ledgers{grid-template-columns:minmax(0,1fr)}.os .account-line{font-size:11px;gap:8px}.os .account-finals{grid-template-columns:minmax(0,1fr)}}
 .os .detail-list { border-top:1px solid var(--line); padding:0 18px; background:#fff; }
 .os .list-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:5px; padding:14px 0 4px; }
 .os .list-heading strong { font-size:11px; font-weight:700; }

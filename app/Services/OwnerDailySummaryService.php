@@ -84,6 +84,9 @@ class OwnerDailySummaryService
             $result['sections'][$key] = ['label' => $label, 'money' => $money, 'total' => $money ? round(array_sum(array_column($rows[$key], 'amount')), 2) : count($rows[$key]), 'rows' => $rows[$key]];
         }
         $result['job_allocation'] = ['main' => round(array_sum(array_column($paymentRows, 'main')), 2), 'spare_parts' => round(array_sum(array_column($paymentRows, 'spare_parts')), 2), 'washing' => round(array_sum(array_column($paymentRows, 'washing')), 2), 'bank' => round(array_sum(array_column($paymentRows, 'bank')), 2)];
+        if (isset($result['sections']['job_payments']) || isset($result['sections']['parts_sales'])) {
+            $result['account_summary'] = app(OwnerAccountSummaryService::class)->build($date);
+        }
 
         return $result;
     }
