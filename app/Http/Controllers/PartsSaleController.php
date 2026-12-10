@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\Product;
 use App\Services\AccountService;
 use App\Services\PartsSaleEditService;
+use App\Services\PaymentChargeService;
 use App\Services\SettlementService;
 use App\Services\WorkshopService;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ class PartsSaleController extends Controller
     public function index(Request $request)
     {
         $filters = $request->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|string|max:40', 'from' => 'nullable|date', 'to' => 'nullable|date']);
-        $sales = Invoice::where('invoice_type', 'Parts Sale')->with(['customer', 'store'])->withCount('returns')
+        $sales = Invoice::where('invoice_type', 'Parts Sale')->with(['customer', 'staffCustomer', 'store'])->withCount('returns')
             ->when($request->status === 'Deleted', fn ($q) => $q->whereNotNull('parts_deleted_at'), fn ($q) => $q->whereNull('parts_deleted_at'))
             ->when($filters['q'] ?? null, fn ($q, $term) => $q->where(fn ($q) => $q->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn ($q) => $q->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"))))
             ->when(($filters['status'] ?? null) && $request->status !== 'Deleted', fn ($q) => $q->where('status', $request->status))
@@ -47,8 +48,8 @@ class PartsSaleController extends Controller
         if ($invoice->status === 'Cancelled' || $invoice->parts_deleted_at || $invoice->returns()->exists()) {
             throw ValidationException::withMessages(['sale' => 'Deleted, cancelled, or returned sales cannot be edited.']);
         }
-        if ($invoice->payments()->where('method', 'Salary Deduction')->where('status', 'Completed')->exists()) {
-            throw ValidationException::withMessages(['sale' => 'Reopen the staff salary recovery before editing this sale.']);
+        if ($invoice->payments()->whereIn('method', ['Salary Deduction', 'Advance Deduction'])->where('status', 'Completed')->exists()) {
+            throw ValidationException::withMessages(['sale' => 'Reverse the staff salary or advance recovery before editing this sale.']);
         }
     }
 
@@ -99,6 +100,7 @@ class PartsSaleController extends Controller
     {
         abort_unless($invoice->invoice_type === 'Parts Sale', 404);
         abort_if($invoice->status === 'Cancelled', 422, 'This sale has been cancelled.');
+        $this->ensureStaffRecoveryReversed($invoice);
 
         return view('sales.parts-return', ['invoice' => $invoice->load(['items.product', 'returns'])]);
     }
@@ -112,6 +114,7 @@ class PartsSaleController extends Controller
             if ($invoice->status === 'Cancelled') {
                 throw ValidationException::withMessages(['sale' => 'This sale has been cancelled.']);
             }
+            $this->ensureStaffRecoveryReversed($invoice);
             $items = $invoice->items()->lockForUpdate()->get()->keyBy('id');
             $returned = [];
             foreach ($data['quantities'] as $id => $quantity) {
@@ -159,7 +162,7 @@ class PartsSaleController extends Controller
                 }
                 $amount = min($remainingRefund, (float) $payment->amount);
                 AccountTransaction::where('reference_type', $payment->getMorphClass())->where('reference_id', $payment->id)->where('status', 'active')->where('transaction_type', '!=', 'reversal')->get()->each(fn ($entry) => $accounts->reverseTransaction($entry, 'Parts return: '.$data['reason']));
-                app(\App\Services\PaymentChargeService::class)->reverseForRecord($payment, 'Parts return: '.$data['reason']);
+                app(PaymentChargeService::class)->reverseForRecord($payment, 'Parts return: '.$data['reason']);
                 $payment->update(['amount' => round((float) $payment->amount - $amount, 2), 'refunded_amount' => round((float) $payment->refunded_amount + $amount, 2), 'charge_rate' => 0, 'charge_amount' => 0, 'charge_expense_id' => null]);
                 $refundRows[] = ['payment_id' => $payment->id, 'number' => $payment->number, 'method' => $payment->method, 'amount' => $amount];
                 $remainingRefund = round($remainingRefund - $amount, 2);
@@ -202,6 +205,13 @@ class PartsSaleController extends Controller
         });
 
         return redirect()->route('sales.parts.index')->with('success', 'Parts sale deleted with stock and payment reversals. Its history remains in the Deleted filter.');
+    }
+
+    private function ensureStaffRecoveryReversed(Invoice $invoice): void
+    {
+        if ($invoice->payments()->whereIn('method', ['Salary Deduction', 'Advance Deduction'])->where('status', 'Completed')->exists()) {
+            throw ValidationException::withMessages(['sale' => 'Reverse the staff salary or advance recovery before returning this sale.']);
+        }
     }
 
     private function audit(Invoice $invoice, string $event, array $values): void

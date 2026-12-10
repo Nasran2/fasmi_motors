@@ -45,10 +45,16 @@ class SalaryBalanceService
         $period = app(SalaryCycleService::class)->getSalaryPeriod($month, Technician::findOrFail($staffId));
 
         return TechnicianDeduction::where('technician_id', $staffId)->whereIn('source_type', self::SOURCES)
-            ->where('status', 'pending')->whereDate('deduction_date', '<=', $period['salary_period_end'])
+            ->where('status', 'pending')->where(function ($query) use ($period) {
+                $query->where(fn ($staff) => $staff->whereIn('source_type', ['staff_due', 'staff_old_balance', 'staff_loan'])
+                    ->whereDate('deduction_date', '<=', today()))
+                    ->orWhere(fn ($salary) => $salary->whereNotIn('source_type', ['staff_due', 'staff_old_balance', 'staff_loan'])
+                        ->whereDate('deduction_date', '<=', $period['salary_period_end']));
+            })
             ->orderBy('deduction_date')->orderBy('id')->get()->filter(fn ($row) => $row->amount > $row->recovered_amount)
             ->map(fn ($row) => ['id' => $row->id, 'description' => $row->deduction_name, 'reference' => $row->reference_no,
                 'source_type' => $row->source_type,
+                'date' => Carbon::parse($row->deduction_date)->toDateString(),
                 'note' => $row->reason, 'remaining_balance' => round($row->amount - $row->recovered_amount, 2),
                 'amount' => 0.0, 'requested_amount' => 0.0])->values()->all();
     }

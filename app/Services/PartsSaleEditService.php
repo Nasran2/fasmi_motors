@@ -52,6 +52,9 @@ class PartsSaleEditService
             $parts += $total;
         }
         $customerId = $data['customer_id'] ?? null;
+        if ($invoice->staff_customer_id && $customerId) {
+            throw ValidationException::withMessages(['customer_id' => 'This sale belongs to a staff purchaser. Keep the staff purchaser selected.']);
+        }
         $customer = $customerId ? Customer::whereKey($customerId)->first() : null;
         if ($customerId && ! $customer) {
             throw ValidationException::withMessages(['customer_id' => 'Select a customer from the current shop.']);

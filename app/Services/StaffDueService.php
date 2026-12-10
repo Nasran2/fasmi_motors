@@ -42,12 +42,12 @@ class StaffDueService
             $rows[] = [
                 'key' => ($invoice ? 'invoice_' : 'repair_').($repair['invoice_id'] ?? $repair['id']),
                 'kind' => $invoice ? 'invoice' : 'repair', 'id' => $repair['invoice_id'] ?? $repair['id'],
-                'label' => 'Bike repair · '.($repair['bike_number'] ?: 'Staff bike'),
+                'label' => ($repair['invoice_type'] ?? null) === 'Parts Sale' ? 'Staff POS bill' : 'Bike repair · '.($repair['bike_number'] ?: 'Staff bike'),
                 'reference' => $repair['invoice_number'] ?? $repair['reference_no'],
-                'type' => 'Bike repair', 'date' => $repair['date'], 'original' => $repair['repair_total'],
+                'type' => ($repair['invoice_type'] ?? null) === 'Parts Sale' ? 'POS purchase' : 'Bike repair', 'date' => $repair['date'], 'original' => $repair['repair_total'],
                 'recovered' => round($repair['repair_total'] - $repair['remaining_balance'], 2),
-                'remaining' => $repair['remaining_balance'], 'note' => $repair['job_number'], 'recoverable' => true,
-                'url' => $repairInvoice?->job_card_id ? route('technicians.bike-repairs.show', $repairInvoice->job_card_id) : null,
+                'remaining' => $repair['remaining_balance'], 'note' => $repair['job_number'] ?? null, 'recoverable' => true,
+                'url' => $repairInvoice?->job_card_id ? route('technicians.bike-repairs.show', $repairInvoice->job_card_id) : ($repairInvoice ? route('sales.invoices.show', $repairInvoice) : null),
             ];
         }
         // An edit restores only this advance's previous deductions in the preview.

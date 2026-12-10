@@ -1,5 +1,20 @@
 # Salary details, overtime and adjustments
 
+## Staff POS dues and recovery across salary months (9 December 2026)
+
+In POS, select **Staff: name** in the customer selector, then choose **Save as staff due** or **Pay in full**. Cash, card and bank transfer remain available at checkout. Selecting staff does not force a due sale: a fully paid POS or job-card bill has no salary/advance due, and a partial payment leaves only the unpaid remainder recoverable. A due bill later paid off in full disappears from recovery selections. The commission technician remains separate. The invoice records its staff purchaser, prints their name and moves stock normally. A due sale does not create a payment or a duplicate manually entered debt. Staff quotations preserve the purchaser when loaded into POS and become recoverable only after conversion to a sale.
+
+Salary preview and the finalization bill selector include outstanding staff POS invoices alongside staff bike job-card bills from every month, including bills created today while paying an earlier salary month. Each bill has its own amount; zero skips it. Loans, other staff dues and staff opening balances dated through today are also available when preparing an earlier month's paysheet. Advances pending from earlier months and advances given today are recovered once; explicitly future-scheduled advances retain their scheduled month. Advance references, full dates and amounts appear before saving the draft. Attendance periods and salary-generated debt carry-forward dates retain their existing rules.
+
+Drafts do not settle bills. Finalization caps recovery by salary capacity and actual due, and reopening restores it. Subsequent partial salary cash payments do not recover a bill again. A repayment, new due or changed invoice balance invalidates a stale draft and requires recalculation. POS dues can also be offset when giving an advance, using the existing dated per-bill allocation flow. Active salary/advance offsets must be reversed before editing, returning or cancelling the sale.
+
+Apply migration `2026_12_09_000001_link_pos_invoices_to_staff_customers` before using the updated screens. Existing invoices and finalized paysheets are not reassigned or rewritten. Recalculate existing drafts to include newly eligible dues and advances.
+
+Verification: 118 focused POS, staff-due, repair, salary-balance, advance and period cases passed (2,760 assertions), with the latest run of all 10 new staff POS/salary cases passing 113 assertions. Six salary-preview JavaScript tests, the production build, Blade compilation, changed-file PHP syntax and formatting passed. Targeted static analysis passed for the three salary/bill calculation services. Nine failures in broader legacy payroll tests were reproduced with the original application classes; they concern existing account-funding fixtures and salary/period expectations. Five existing StaffDueService static-analysis findings were also reproduced against the original source. These broader checks remain outstanding. The new migration was applied only to the local `fasmir_motors` database; no existing business payments were changed.
+
+
+Full-payment follow-up: all 30 staff POS, POS workflow and per-bill salary cases passed (336 assertions), including full cash/card/bank payments, full job-card payment and paying off a previous due. Build, Blade compilation and test formatting passed.
+
 ## Every unpaid staff repair bill is listed separately (30 November 2026)
 
 Salary Payments now lists every unpaid staff repair invoice with its **bill number, job/bike and actual due**, including old bills, bills created this month, normal-payment bills without a salary plan, and bills scheduled for later recovery. Bills with no due and cancelled bills/jobs are excluded. Multiple invoices on the same job remain separate, while overlapping legacy plans cannot list one invoice twice. Older registered/quick staff bike links are recognized even when the job lacks the newer staff flag.

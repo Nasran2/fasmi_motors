@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class StaffRepairDueService
 {
-    /** All unpaid bills, including normal-payment bills and later scheduled recovery. */
+    /** All unpaid staff POS and repair bills, including later scheduled recovery. */
     public function items(int $staffId, CarbonInterface|string $month): array
     {
         $month = Carbon::parse($month)->startOfMonth();
@@ -29,7 +29,8 @@ class StaffRepairDueService
             $items[] = [
                 'id' => $plan->id ?? 'invoice_'.$invoice->id, 'kind' => 'bike_installment', 'source' => 'own_bike_repair',
                 'invoice_id' => $invoice->id, 'reference_no' => $plan->number ?? $invoice->number,
-                'name' => 'Staff bike repair bill', 'date' => $invoice->bill_date?->toDateString(), 'reason' => $plan?->note,
+                'name' => $invoice->staff_customer_id ? 'Staff POS bill' : 'Staff bike repair bill', 'date' => $invoice->bill_date?->toDateString(), 'reason' => $plan?->note,
+                'invoice_type' => $invoice->invoice_type,
                 'amount' => round($amount, 2), 'status' => 'pending',
                 'job_number' => $invoice->jobCard?->number,
                 'bike_number' => $invoice->bike->number ?? $plan->bike->number ?? $invoice->jobCard->bike->number ?? null,
@@ -63,10 +64,11 @@ class StaffRepairDueService
     /** @return Builder<Invoice> */
     private function invoices(int $staffId): Builder
     {
-        return Invoice::where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)
+        return Invoice::where('status', '!=', 'Cancelled')->where('invoice_type', '!=', 'Quotation')->where('due_amount', '>', 0)
             ->where(fn ($query) => $query->whereDoesntHave('jobCard')->orWhereHas('jobCard', fn ($job) => $job->where('status', '!=', 'Cancelled')))
             ->where(function ($query) use ($staffId) {
-                $query->whereIn('id', TechnicianBikeDeduction::where('technician_id', $staffId)->whereNotNull('invoice_id')->select('invoice_id'))
+                $query->where('staff_customer_id', $staffId)
+                    ->orWhereIn('id', TechnicianBikeDeduction::where('technician_id', $staffId)->whereNotNull('invoice_id')->select('invoice_id'))
                     ->orWhereHas('jobCard', function ($job) use ($staffId) {
                         $job->where(fn ($owner) => $owner->where('is_staff_bike', true)->where('staff_bike_owner_id', $staffId))
                             ->orWhere(fn ($owner) => $owner->where('is_staff_bike', false)->where(function ($bike) use ($staffId) {

@@ -282,7 +282,7 @@
     <div class="divider"></div>
     @php($documentBike = $invoiceBike)
     <table class="party"><tr>
-        <td><p class="eyebrow">Prepared for</p><div class="party-name">{{ $invoice->customer?->name ?: 'Walk-in Customer' }}</div>@if($invoice->customer?->phone)<div class="detail-line muted">{{ $invoice->customer->phone }}</div>@endif</td>
+        <td><p class="eyebrow">Prepared for</p><div class="party-name">{{ $invoice->staffCustomer?->name ?: ($invoice->customer?->name ?: 'Walk-in Customer') }}</div>@if($invoice->customer?->phone)<div class="detail-line muted">{{ $invoice->customer->phone }}</div>@endif</td>
         <td><p class="eyebrow">{{ $invoice->jobCard ? 'Vehicle & Job Card' : 'Sale Details' }}</p><div class="party-name">{{ $documentBike?->number ?? 'Counter Sale' }}</div>
             @if($invoice->jobCard?->number)<div class="detail-line muted">Job {{ $invoice->jobCard->number }}</div>@elseif($invoice->store?->name)<div class="detail-line muted">{{ $invoice->store->name }}</div>@endif
             @if(($business['show_bike_invoice'] ?? '1') !== '0' && $documentBike)<div class="detail-line muted">{{ collect([$documentBike->brand, $documentBike->model, $documentBike->color])->filter()->implode(' · ') }}</div>@endif

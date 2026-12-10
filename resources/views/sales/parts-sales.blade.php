@@ -189,9 +189,14 @@
             <div class="p-4 border-b border-slate-100 flex flex-col gap-3">
                 <div class="flex gap-2">
                     <div class="relative min-w-0 flex-1">
-                        <select id="pos-customer-select" class="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-4 text-sm font-bold text-slate-800 outline-none focus:border-red-400 focus:ring-4 focus:ring-red-50 transition appearance-none" x-model="cart.customerId" title="Select customer (Alt+Y)">
+                        <select id="pos-customer-select" class="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-4 text-sm font-bold text-slate-800 outline-none focus:border-red-400 focus:ring-4 focus:ring-red-50 transition appearance-none" x-model="cart.customerId" title="Select customer or staff (Alt+Y)">
                             <option value="">Walk-in Customer</option>
                             <option value="new" x-show="cart.customerName" x-text="'New: ' + cart.customerName"></option>
+                            <optgroup label="Staff purchases · pay now or save due">
+                                @foreach($technicians as $staff)
+                                    <option value="staff:{{ $staff->id }}">Staff: {{ $staff->name }}</option>
+                                @endforeach
+                            </optgroup>
                             @foreach($customers as $customer)
                                 <option value="{{ $customer->id }}">{{ $customer->name }} — {{ $customer->phone }}</option>
                             @endforeach
@@ -216,6 +221,12 @@
                         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
                     </div>
                 </div>
+            </div>
+
+            <div x-show="String(cart.customerId).startsWith('staff:')" x-cloak class="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+                <p class="font-bold text-amber-900">Pay now or save as due. Only the unpaid balance is available for salary or advance deductions.</p>
+                <button type="button" @click="openPayment('Credit/Due')" class="mt-2 rounded-lg bg-amber-600 px-4 py-2 font-bold text-white">Save as staff due</button>
+                <button type="button" @click="openPayment('Cash')" class="mt-2 rounded-lg bg-emerald-600 px-4 py-2 font-bold text-white">Pay in full</button>
             </div>
 
             <!-- Cart Items -->
@@ -866,7 +877,7 @@
                     this.storeId = String(quote.store_id);
                     this.selectedStoreId = this.storeId;
                     this.recalculateStocks();
-                    this.cart.customerId = quote.customer_id ? String(quote.customer_id) : '';
+                    this.cart.customerId = quote.staff_customer_id ? `staff:${quote.staff_customer_id}` : (quote.customer_id ? String(quote.customer_id) : '');
                     this.cart.internalNote = quote.internal_note || '';
                     this.cart.customerNote = quote.customer_note || '';
                     this.cart.discountType = 'fixed';
@@ -1534,6 +1545,10 @@
                     if (payments.some(r=>r.method==='Cheque'&&(!r.cheque_date||!r.cheque_number.trim()||!r.bank_name.trim()))) {
                         workshopNotify('Enter the date, number and bank for every cheque.'); return;
                     }
+                    const staffCustomerId = String(this.cart.customerId).startsWith('staff:') ? Number(String(this.cart.customerId).slice(6)) : null;
+                    if (staffCustomerId && payments.some(r => r.method === 'Cheque')) {
+                        workshopNotify('Use cash, card, bank transfer or Credit/Due for a staff purchase.'); return;
+                    }
                     const covered=payments.reduce((n,r)=>n+r.amount,0);
                     if (covered>this.cart.total+0.001) { workshopNotify('Payment amounts exceed the total.'); return; }
                     if (type !== 'Quotation' && (covered<this.cart.total || payments.some(r=>r.method==='Cheque')) && !this.cart.customerId) {
@@ -1544,8 +1559,10 @@
                     
                     const payload = {
                         _submission_token: this.submissionToken,
-                        customer_mode: this.cart.customerId === 'new' ? 'new' : (this.cart.customerId ? 'existing' : 'walkin'),
-                        customer_id: this.cart.customerId && this.cart.customerId !== 'new' ? this.cart.customerId : null,
+                        customer_mode: staffCustomerId ? 'staff' : (this.cart.customerId === 'new' ? 'new' : (this.cart.customerId ? 'existing' : 'walkin')),
+                        staff_customer_id: staffCustomerId,
+                        technician_id: this.cart.technicianId || null,
+                        customer_id: !staffCustomerId && this.cart.customerId && this.cart.customerId !== 'new' ? this.cart.customerId : null,
                         customer_name: this.cart.customerId === 'new' ? this.cart.customerName : null,
                         customer_phone: this.cart.customerId === 'new' ? this.cart.customerPhone : null,
                         internal_note: this.cart.internalNote,

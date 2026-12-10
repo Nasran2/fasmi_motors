@@ -180,8 +180,10 @@ class SalaryCalculationService
     public function getAdvanceSummary(int $technicianId, CarbonInterface|string $month): array
     {
         $start = Carbon::parse($month)->startOfMonth();
+        $throughMonth = $start->max(today()->startOfMonth());
         $rows = TechnicianAdvance::where('technician_id', $technicianId)
-            ->where('status', 'Pending Deduction')->whereDate('deduct_month', $start)->orderBy('payment_date')->get();
+            ->where('status', 'Pending Deduction')->whereDate('deduct_month', '<=', $throughMonth)
+            ->whereDate('payment_date', '<=', today())->orderBy('payment_date')->orderBy('id')->get();
 
         $items = [];
         foreach ($rows as $row) {

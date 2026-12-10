@@ -18,6 +18,7 @@ use App\Models\Store;
 use App\Models\Technician;
 use App\Models\TechnicianCommission;
 use App\Services\AccountService;
+use App\Services\PaymentChargeService;
 use App\Services\SettlementService;
 use App\Services\Sms\WorkshopSmsService;
 use App\Services\WorkshopService;
@@ -133,6 +134,7 @@ class SalesBillingController extends Controller
                 'id' => $quotation->id,
                 'number' => $quotation->number,
                 'customer_id' => $quotation->customer_id,
+                'staff_customer_id' => $quotation->staff_customer_id,
                 'bike' => $quotation->bike?->number,
                 'store_id' => $quotation->store_id,
                 'internal_note' => $quotation->internal_note,
@@ -175,7 +177,8 @@ class SalesBillingController extends Controller
         $v = $request->validate([
             'bill_date' => 'sometimes|required|date_format:Y-m-d|after_or_equal:1900-01-01|before_or_equal:today',
             'paid_at' => 'sometimes|required|date_format:Y-m-d|after_or_equal:1900-01-01|before_or_equal:today',
-            'customer_mode' => ['nullable', Rule::in(['existing', 'new', 'walkin'])],
+            'customer_mode' => ['nullable', Rule::in(['existing', 'new', 'walkin', 'staff'])],
+            'staff_customer_id' => ['nullable', 'required_if:customer_mode,staff', 'integer', Rule::exists('technicians', 'id')->where('active', true)->whereNull('deleted_at')],
             'customer_id' => 'nullable|exists:customers,id',
             'customer_name' => 'nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:255',
@@ -218,6 +221,11 @@ class SalesBillingController extends Controller
             throw ValidationException::withMessages(['customer_phone' => 'Enter a phone number for the new customer.']);
         }
         $invoice = DB::transaction(function () use ($v, $invType, $service, $request, $rows, $settlement) {
+            $staffCustomer = ! empty($v['staff_customer_id'])
+                ? Technician::where('active', true)->lockForUpdate()->findOrFail($v['staff_customer_id']) : null;
+            if ($staffCustomer && (! empty($v['customer_id']) || ($v['customer_mode'] ?? '') === 'new')) {
+                throw ValidationException::withMessages(['staff_customer_id' => 'Choose either a customer or a staff purchaser.']);
+            }
             $sourceQuotation = null;
             if (! empty($v['source_quotation_id'])) {
                 $sourceQuotation = Invoice::query()->where('invoice_type', 'Quotation')
@@ -281,6 +289,7 @@ class SalesBillingController extends Controller
                 'bill_date' => ! empty($v['bill_date']) ? Carbon::parse($v['bill_date'])->setTimeFrom(now()) : null,
                 'status' => $invType === 'Quotation' ? 'Draft' : ($paid >= $total ? 'Paid' : ($paid > 0 ? 'Partially Paid' : 'Unpaid')),
                 'customer_id' => $customerId,
+                'staff_customer_id' => $staffCustomer?->id,
                 'bike_id' => $sourceQuotation && (int) $sourceQuotation->customer_id === (int) $customerId ? $sourceQuotation->bike_id : null,
                 'store_id' => $v['store_id'],
                 'source_quotation_id' => $sourceQuotation?->id,
@@ -397,7 +406,7 @@ class SalesBillingController extends Controller
 
     public function invoices(Request $request)
     {
-        $invoices = Invoice::with(['customer', 'bike', 'jobCard.intake.bike', 'payments'])->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $x) => $x->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn (Builder $c) => $c->where('phone', 'like', "%{$term}%"))->orWhereHas('jobCard', fn (Builder $j) => $j->where('number', 'like', "%{$term}%")->orWhereHas('intake.bike', fn (Builder $b) => $b->where('number', 'like', "%{$term}%")))))
+        $invoices = Invoice::with(['customer', 'staffCustomer', 'bike', 'jobCard.intake.bike', 'payments'])->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $x) => $x->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn (Builder $c) => $c->where('phone', 'like', "%{$term}%"))->orWhereHas('jobCard', fn (Builder $j) => $j->where('number', 'like', "%{$term}%")->orWhereHas('intake.bike', fn (Builder $b) => $b->where('number', 'like', "%{$term}%")))))
             ->when($request->invoice_type, fn (Builder $q, string $type) => $q->where('invoice_type', $type))->when($request->status, fn (Builder $q, string $status) => $q->where('status', $status))->when($request->method, fn (Builder $q, string $method) => $q->where('payment_method', $method))->when($request->from, fn (Builder $q, string $date) => $q->billDatedOn($date, '>='))->when($request->to, fn (Builder $q, string $date) => $q->billDatedOn($date, '<='))->latest()->paginate(15)->withQueryString();
 
         return view('sales.invoices', ['invoices' => $invoices, 'stats' => ['total' => Invoice::count(), 'today' => Invoice::billDatedOn(today())->count(), 'paid' => Invoice::where('status', 'Paid')->count(), 'due' => Invoice::where('due_amount', '>', 0)->count(), 'cancelled' => Invoice::where('status', 'Cancelled')->count()]]);
@@ -473,8 +482,8 @@ class SalesBillingController extends Controller
             if ($invoice->invoice_type === 'Quotation' && $invoice->status === 'Converted') {
                 throw ValidationException::withMessages(['reason' => 'This quotation has already been converted to an invoice.']);
             }
-            if ($invoice->payments()->where('status', 'Completed')->where('method', 'Salary Deduction')->exists()) {
-                throw ValidationException::withMessages(['reason' => 'Reopen the staff salary recovery before cancelling this invoice.']);
+            if ($invoice->payments()->where('status', 'Completed')->whereIn('method', ['Salary Deduction', 'Advance Deduction'])->exists()) {
+                throw ValidationException::withMessages(['reason' => 'Reverse the staff salary or advance recovery before cancelling this invoice.']);
             }
             $invoice->load(['items', 'payments']);
             $linkedCheques = Cheque::whereHas('payments', fn ($q) => $q->where('invoice_id', $invoice->id))->whereIn('status', ['Pending', 'Deposited', 'Cleared'])->get();
@@ -575,14 +584,14 @@ class SalesBillingController extends Controller
 
     public function dues(Request $request)
     {
-        $query = Invoice::with(['customer', 'bike', 'jobCard.intake.bike'])->where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $x) => $x->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn (Builder $c) => $c->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"))->orWhereHas('jobCard.intake.bike', fn (Builder $b) => $b->where('number', 'like', "%{$term}%"))))->when($request->overdue === 'yes', fn (Builder $q) => $q->whereDate('due_date', '<', today()))->when($request->min, fn (Builder $q, string $value) => $q->where('due_amount', '>=', $value))->when($request->max, fn (Builder $q, string $value) => $q->where('due_amount', '<=', $value));
+        $query = Invoice::with(['customer', 'staffCustomer', 'bike', 'jobCard.intake.bike'])->where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $x) => $x->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn (Builder $c) => $c->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"))->orWhereHas('jobCard.intake.bike', fn (Builder $b) => $b->where('number', 'like', "%{$term}%"))))->when($request->overdue === 'yes', fn (Builder $q) => $q->whereDate('due_date', '<', today()))->when($request->min, fn (Builder $q, string $value) => $q->where('due_amount', '>=', $value))->when($request->max, fn (Builder $q, string $value) => $q->where('due_amount', '<=', $value));
 
         return view('sales.dues', ['dues' => $query->orderBy('due_date')->paginate(15)->withQueryString(), 'topCustomers' => Customer::withSum(['invoices as due_total' => fn (Builder $q) => $q->where('status', '!=', 'Cancelled')], 'due_amount')->orderByDesc('due_total')->limit(5)->get(), 'stats' => ['total' => Invoice::where('status', '!=', 'Cancelled')->sum('due_amount'), 'count' => Invoice::where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->count(), 'overdue' => Invoice::where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->whereDate('due_date', '<', today())->count(), 'today' => Payment::where('method', '!=', 'Salary Deduction')->where('status', 'Completed')->whereDate('paid_at', today())->sum('amount'), 'customers' => Invoice::where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)->distinct('customer_id')->count('customer_id')]]);
     }
 
     public function publicLinks(Request $request)
     {
-        $links = Invoice::with(['customer', 'bike', 'jobCard.intake.bike'])->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $x) => $x->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn (Builder $c) => $c->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"))))->when($request->status === 'active', fn (Builder $q) => $q->where('link_enabled', true)->where(fn (Builder $x) => $x->whereNull('link_expires_at')->orWhere('link_expires_at', '>', now())))->when($request->status === 'expired', fn (Builder $q) => $q->where(fn (Builder $x) => $x->where('link_enabled', false)->orWhere('link_expires_at', '<=', now())))->latest()->paginate(15)->withQueryString();
+        $links = Invoice::with(['customer', 'staffCustomer', 'bike', 'jobCard.intake.bike'])->when($request->q, fn (Builder $q, string $term) => $q->where(fn (Builder $x) => $x->where('number', 'like', "%{$term}%")->orWhereHas('customer', fn (Builder $c) => $c->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"))))->when($request->status === 'active', fn (Builder $q) => $q->where('link_enabled', true)->where(fn (Builder $x) => $x->whereNull('link_expires_at')->orWhere('link_expires_at', '>', now())))->when($request->status === 'expired', fn (Builder $q) => $q->where(fn (Builder $x) => $x->where('link_enabled', false)->orWhere('link_expires_at', '<=', now())))->latest()->paginate(15)->withQueryString();
 
         return view('sales.public-links', ['links' => $links, 'stats' => ['total' => Invoice::count(), 'active' => Invoice::where('link_enabled', true)->where(fn (Builder $q) => $q->whereNull('link_expires_at')->orWhere('link_expires_at', '>', now()))->count(), 'expired' => Invoice::where(fn (Builder $q) => $q->where('link_enabled', false)->orWhere('link_expires_at', '<=', now()))->count(), 'sms' => Invoice::whereNotNull('sms_sent_at')->count(), 'opens' => DB::table('public_bill_accesses')->whereDate('opened_at', today())->count()]]);
     }
@@ -629,7 +638,7 @@ class SalesBillingController extends Controller
             ->where('reference_id', $payment->id)->where('status', 'active')
             ->where('transaction_type', '!=', 'reversal')->get()
             ->each(fn ($entry) => $accountService->reverseTransaction($entry, $reason));
-        app(\App\Services\PaymentChargeService::class)->reverseForRecord($payment, $reason);
+        app(PaymentChargeService::class)->reverseForRecord($payment, $reason);
         $payment->invoice->decrement('paid_amount', (float) $payment->amount);
         $payment->invoice->increment('due_amount', (float) $payment->amount);
         $payment->invoice->refresh();

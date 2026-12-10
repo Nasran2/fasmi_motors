@@ -136,14 +136,15 @@ it('records a new advance for non-technician staff using the selected account', 
         ->and($this->spare->fresh()->balance)->toBe(97500.0);
 });
 
-it('moves the salary deduction to the chosen staff and month and removes it on deletion', function () {
+it('moves an unpaid advance to the chosen staff across salary months and removes it on deletion', function () {
+    $this->travelTo('2026-12-09 12:00:00');
     $calculator = app(SalaryCalculationService::class);
     expect($calculator->getAdvanceSummary($this->staff->id, '2026-10')['total_amount'])->toBe(5000.0);
     $this->put(route('technicians.advances.update', $this->advance), array_replace($this->advanceData, [
         'technician_id' => $this->otherStaff->id, 'deduct_month' => '2026-11', 'amount' => 6500,
     ]))->assertSessionHasNoErrors();
     expect($calculator->getAdvanceSummary($this->staff->id, '2026-10')['total_amount'])->toBe(0.0)
-        ->and($calculator->getAdvanceSummary($this->otherStaff->id, '2026-10')['total_amount'])->toBe(0.0)
+        ->and($calculator->getAdvanceSummary($this->otherStaff->id, '2026-10')['total_amount'])->toBe(6500.0)
         ->and($calculator->getAdvanceSummary($this->otherStaff->id, '2026-11')['total_amount'])->toBe(6500.0);
     $this->delete(route('technicians.advances.destroy', $this->advance))->assertSessionHasNoErrors();
     expect($calculator->getAdvanceSummary($this->otherStaff->id, '2026-11')['total_amount'])->toBe(0.0);

@@ -84,6 +84,11 @@ class Invoice extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    public function staffCustomer(): BelongsTo
+    {
+        return $this->belongsTo(Technician::class, 'staff_customer_id')->withTrashed();
+    }
+
     /** @return BelongsTo<Bike, $this> */
     public function bike(): BelongsTo
     {

@@ -34,7 +34,7 @@
     <form id="salary-form" method="POST" action="{{ route('technicians.salaries.store') }}" onsubmit="updateSalaryDeductionPreview(); return !document.getElementById('save-draft-btn').disabled;" class="panel bg-white border border-slate-200 rounded-xl p-6 space-y-4 shadow-sm">
       @csrf<x-submission-token/>
       <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-500">Generate Salary Sheet</h2>
-      <p class="text-xs text-slate-400">Attendance, OT, advances, own-bike repair installments and EPF/ETF are computed automatically. Commission is paid separately from the Commission page.</p>
+      <p class="text-xs text-slate-400">Attendance, OT, unpaid advances, staff POS bills, bike repairs and EPF/ETF are computed automatically. Outstanding staff dues and loans through today are available across all months. Commission is paid separately from the Commission page.</p>
       
       <div class="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div>
@@ -100,13 +100,18 @@
         </div>
         <div id="old-balance-installments" class="grid gap-3 sm:grid-cols-2"></div>
       </section>
+      <section id="salary-advance-details" class="hidden rounded-xl border border-slate-200 p-4">
+        <h3 class="font-bold">Unpaid salary advances across all months</h3>
+        <p class="text-xs text-slate-500">Includes advances given today. Future scheduled recovery keeps its assigned month. These amounts are deducted once when salary is finalized.</p>
+        <div id="salary-advance-items" class="mt-2 space-y-1 text-sm"></div>
+      </section>
       <section id="debt-recovery-preview" class="hidden rounded-2xl border-2 border-red-300 bg-red-50 p-4 space-y-3" aria-live="polite">
         <h3 class="font-black text-red-900">Old balances + repairs</h3>
         <div class="grid gap-3 sm:grid-cols-3"><div><p class="text-sm font-bold">Total owed before this paysheet</p><strong id="debt-opening" class="text-2xl font-black"></strong></div><div><p class="text-sm font-bold">Deducted from this salary</p><strong id="debt-deducted" class="text-2xl font-black text-emerald-800"></strong></div><div><p class="text-sm font-bold text-red-800">Balance carried to next month</p><strong id="debt-remaining" class="text-3xl font-black text-red-800"></strong></div></div>
         <p id="debt-shortfall" class="text-sm font-bold text-red-800"></p>
       </section>
       <section id="bike-deduction-preview" class="hidden space-y-3 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-black text-amber-950">Staff bike salary deductions</h3><span class="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-amber-900">Planned — not yet deducted</span></div>
+        <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-black text-amber-950">Staff POS & bike salary deductions</h3><span class="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-amber-900">Planned — not yet deducted</span></div>
         <p class="text-sm text-amber-900">All unpaid staff repair bills are listed separately, including older bills and bills created this month. Fully settled bills are hidden. Choose the deduction for each bill; enter 0 to skip it this month.</p>
         <p id="repair-deduction-warning" role="status" class="mb-3 text-sm font-semibold text-red-700"></p>
         <div id="bike-installment-inputs" class="grid gap-3 sm:grid-cols-2"></div>
@@ -470,12 +475,21 @@
             salaryPreviewLoading = false;
             salaryPreviewData = data;
             renderSalaryPreview(data);
+            const advanceRows = data.advance_summary?.items || [];
+            document.getElementById('salary-advance-details').classList.toggle('hidden', !advanceRows.length);
+            const advanceHolder = document.getElementById('salary-advance-items');
+            advanceHolder.replaceChildren();
+            advanceRows.forEach(item => {
+                const row = document.createElement('p');
+                row.textContent = `${item.number} · ${item.date} · ${salaryMoney(item.amount)}`;
+                advanceHolder.append(row);
+            });
             const oldHolder = document.getElementById('old-balance-installments');
             const oldChoices = new Map([...oldHolder.querySelectorAll('input')].map(input => [input.name, input.value]));
             oldHolder.replaceChildren();
             (data.old_balances || []).filter(item => item.id !== 'new').forEach(item => {
                 const label = document.createElement('label'); label.className = 'rounded-xl border border-amber-200 bg-white p-3';
-                const title = document.createElement('span'); title.className = 'block font-bold'; title.textContent = `${item.description} · ${item.reference || ''}`;
+                const title = document.createElement('span'); title.className = 'block font-bold'; title.textContent = `${item.description} · ${item.reference || ''} · ${item.date || ''}`;
                 const info = document.createElement('span'); info.className = 'block text-sm text-amber-900'; info.textContent = `Remaining ${salaryMoney(item.remaining_balance)} · Deduct this month (0 to skip)`;
                 const input = document.createElement('input');
                 const name = `old_balance_installments[${item.id}]`;
@@ -502,7 +516,7 @@
                 card.dataset.repairPreview = '';
                 const title = document.createElement('p');
                 title.className = 'text-sm font-extrabold text-slate-900';
-                title.textContent = `${item.invoice_number || item.reference_no} · ${item.job_number || 'Repair bill'} · ${item.bike_number || 'Staff bike'}`;
+                title.textContent = `${item.invoice_number || item.reference_no} · ${item.job_number || item.name || 'Staff bill'} · ${item.bike_number || ''} · ${item.date || ''}`;
                 const before = document.createElement('p');
                 before.className = 'text-sm font-bold text-slate-600';
                 before.textContent = 'Bill due before deduction';
@@ -683,7 +697,7 @@
             document.getElementById('repair-selection-reviewed').disabled = !data.editable;
             form.dataset.suggestedBalance = balance;
             document.getElementById('payment-repair-summary').textContent = data.editable
-                ? 'Choose an amount against each repair, or 0 to skip. Finalizing salary applies these deductions to the bills.'
+                ? 'Choose an amount against each staff POS or bike bill, or 0 to skip. Finalizing salary applies these deductions to the bills.'
                 : 'These repair deductions were already applied at finalization. This payment will not deduct them again.';
             (data.rows || []).forEach(item => {
                 const row = document.createElement('div');
@@ -691,7 +705,7 @@
                 row.dataset.paymentRepair = '';
                 const title = document.createElement('p');
                 title.className = 'font-bold text-sm';
-                title.textContent = `${item.invoice_number || item.reference_no} · ${item.job_number || 'Repair bill'} · ${item.bike_number || 'Staff bike'}`;
+                title.textContent = `${item.invoice_number || item.reference_no} · ${item.job_number || item.name || 'Staff bill'} · ${item.bike_number || ''} · ${item.date || ''}`;
                 const detail = document.createElement('p');
                 detail.className = 'text-xs text-slate-500';
                 detail.textContent = `${item.invoice_number || item.reference_no} · Repair balance Rs. ${Number(item.remaining_balance).toFixed(2)}`;
@@ -721,7 +735,7 @@
                 }
                 holder.append(row);
             });
-            if (!data.rows.length) document.getElementById('payment-repair-summary').textContent = 'No staff bike repair deductions for this paysheet.';
+            if (!data.rows.length) document.getElementById('payment-repair-summary').textContent = 'No staff POS or bike bill deductions for this paysheet.';
             if (data.editable) updateRepairPaymentTotal(data);
             else {
                 amountInput.max = Number(data.balance_amount).toFixed(2);
@@ -799,7 +813,7 @@
           <h2 class="text-base font-black text-slate-800" id="payment-modal-title">Process Payment</h2>
           <p class="text-xs text-slate-500 pb-2" id="payment-modal-desc">Enter payment details.</p>
           <section class="space-y-3 rounded-xl bg-slate-50 p-3">
-              <h3 class="font-bold text-sm">Staff bike repairs</h3>
+              <h3 class="font-bold text-sm">Staff POS & bike bills</h3>
               <p id="payment-repair-summary" class="text-xs text-slate-500"></p>
               <input type="hidden" name="repair_selection_reviewed" value="1" id="repair-selection-reviewed" disabled>
               <div id="payment-repair-rows" class="space-y-2"></div>
