@@ -1,5 +1,26 @@
 # Salary details, overtime and adjustments
 
+## Advance account deduction choices from 10 December 2026
+
+Advance Payments now highlights two account deduction choices for payments dated **10 December 2026 onward**. **Full advance** is the default; **Only payment given to staff** is optional. For an advance of Rs. 6,500 with Rs. 2,000 applied to old dues, staff receive Rs. 4,500 and salary recovery remains Rs. 6,500 in either mode. The selected account/source is debited Rs. 6,500 in full mode, or Rs. 4,500 in payment-given mode. Funding allocations must match that selected basis, including when splitting accounts. Insufficient funds roll back the advance and due recovery together.
+
+The saved mode is independent of gross advance, due recovery and net payment. Editing or deleting an advance reverses its actual account postings. Changing the account deduction mode cannot recover the same due twice. Advances and Staff History display the gross advance, dues recovered, amount given and account deduction separately for the new dates. The SMS still describes the actual payment given and the gross salary recovery.
+
+Migration `2026_12_10_000001_add_account_debit_mode_to_technician_advances` adds a nullable field without rewriting existing advances or ledger entries. NULL preserves the earlier payment-given treatment. New backdated advances before 10 December use that treatment, and an older record cannot acquire the new full default through an ordinary edit. Existing explicit choices on or after the cutoff are retained when edited.
+
+The supplied demo advance `ADV-261210-MKOSG` is not in the local database. After deploying the application and rebuilt assets to the demo server, apply the schema migration and the targeted correction there:
+
+```sh
+php artisan migrate --path=database/migrations/2026_12_10_000001_add_account_debit_mode_to_technician_advances.php
+php artisan staff-advances:correct-dec10-accounts --advance=ADV-261210-MKOSG
+php artisan staff-advances:correct-dec10-accounts --advance=ADV-261210-MKOSG --apply
+```
+
+The correction is deliberately limited to **10 December 2026**, pending unlinked advances with a NULL mode and a recovered due. It reverses the old account posting and reposts the full amount to the same selected source, with an audit entry; it preserves the advance, due settlements and payment given. A repeat run does nothing. Earlier dates, later dates, finalized salary links, cancelled entries and explicit choices are excluded. Split funding and unexpected existing ledger totals require review in Edit Advance; they are not automatically reassigned. `--shop=helmet` supports the other shop without crossing accounts; Workshop is the default. Omitting `--advance` previews all eligible records on the fixed start date.
+
+
+Verification: 73 focused advance, staff due, POS and salary-debt cases passed (706 assertions). The latest run of the 15 new account-debit cases passed 96 assertions, including the history breakdown. All 11 account-choice/salary-preview JavaScript checks passed. New service/model/command static analysis, the production build, Blade compilation, PHP syntax and formatting checks passed. A real browser check against a read-only fixture verified default Rs. 6,500 funding, switching to Rs. 4,500, editing an existing net choice, and reverting to legacy treatment on 9 December. The schema migration was applied locally; the demo correction was previewed locally and found no matching record. No demo or earlier advance postings were changed.
+
 ## Staff POS dues and recovery across salary months (9 December 2026)
 
 In POS, select **Staff: name** in the customer selector, then choose **Save as staff due** or **Pay in full**. Cash, card and bank transfer remain available at checkout. Selecting staff does not force a due sale: a fully paid POS or job-card bill has no salary/advance due, and a partial payment leaves only the unpaid remainder recoverable. A due bill later paid off in full disappears from recovery selections. The commission technician remains separate. The invoice records its staff purchaser, prints their name and moves stock normally. A due sale does not create a payment or a duplicate manually entered debt. Staff quotations preserve the purchaser when loaded into POS and become recoverable only after conversion to a sale.

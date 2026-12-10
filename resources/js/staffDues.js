@@ -1,3 +1,5 @@
+import {advanceAccountDebit} from './staffAdvanceAccount.js';
+
 const cents = value => Math.round((Number(value) || 0) * 100);
 const money = value => 'Rs. ' + (value / 100).toLocaleString('en-LK', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
@@ -14,6 +16,7 @@ function initializeStaffDues(root = document) {
         let choices = JSON.parse(panel.dataset.choices || '{}');
         let rows = [], requestVersion = 0, controller, busy = false, failed = false, loadedStaff = '', loadedDate = '';
         const advance = panel.dataset.mode === 'advance';
+        const accountMode = form.querySelector('[data-advance-account-mode]');
         const update = () => {
             let recovery = 0;
             for (const row of rows) {
@@ -32,6 +35,20 @@ function initializeStaffDues(root = document) {
             if (advance) panel.querySelector('[data-net-staff-advance]').textContent = money(netAmount);
             net.value = (netAmount / 100).toFixed(2);
             net.dispatchEvent(new Event('input', {bubbles: true}));
+            if (advance && accountMode) {
+                const debit = advanceAccountDebit({gross: gross.value, net: netAmount / 100, paymentDate: date.value,
+                    originalDate: accountMode.dataset.originalDate, ruleStart: accountMode.dataset.ruleStart,
+                    mode: accountMode.querySelector('[name=account_debit_mode]:checked')?.value || 'full'});
+                accountMode.hidden = !debit.eligible;
+                accountMode.querySelectorAll('[name=account_debit_mode]').forEach(input => { input.disabled = !debit.eligible; });
+                form.querySelector('[data-advance-legacy-note]').hidden = debit.eligible;
+                accountMode.querySelector('[data-full-advance-debit]').textContent = money(cents(gross.value));
+                accountMode.querySelector('[data-net-advance-debit]').textContent = money(netAmount);
+                accountMode.querySelector('[data-selected-advance-debit]').textContent = money(debit.cents);
+                const debitInput = form.elements.namedItem('account_debit_amount_preview');
+                debitInput.value = (debit.cents / 100).toFixed(2);
+                debitInput.dispatchEvent(new Event('input', {bubbles: true}));
+            }
             form.querySelectorAll('button[type=submit], button:not([type])').forEach(button => { button.disabled = busy || failed; });
         };
         const load = async (preserve = true) => {
@@ -76,7 +93,7 @@ function initializeStaffDues(root = document) {
         };
         panel.querySelector('[data-refresh-staff-dues]').addEventListener('click', () => load());
         form.addEventListener('input', event => {
-            if (event.target === gross || event.target.matches('[data-due-amount]')) update();
+            if (event.target === gross || event.target.matches('[data-due-amount], [name=account_debit_mode]')) update();
         }, true);
         form.addEventListener('change', event => {
             if (event.target === staff) { choices = {}; load(false); }

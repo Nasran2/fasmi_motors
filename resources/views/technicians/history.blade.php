@@ -15,7 +15,7 @@
     <table class="data-table"><thead><tr><th>Type</th><th>Date / Month</th><th>Amount</th><th>Status</th></tr></thead>
         <tbody>
         @forelse($financialHistory as $entry)
-            <tr><td>{{ $entry['label'] }}</td><td>{{ $entry['display_date'] }}</td><td>{{ number_format($entry['amount'], 2) }}</td><td>{{ $entry['status'] }}</td></tr>
+            <tr><td>{{ $entry['label'] }}</td><td>{{ $entry['display_date'] }}</td><td>{{ number_format($entry['amount'], 2) }}@if(!empty($entry['account_debit']))<span class="block text-xs text-slate-500">Dues: Rs. {{ number_format($entry['account_debit']['dues'], 2) }} · Given: Rs. {{ number_format($entry['account_debit']['given'], 2) }}</span><b class="block text-xs text-red-700">Account deduction: Rs. {{ number_format($entry['account_debit']['amount'], 2) }} · {{ $entry['account_debit']['mode'] === 'full' ? 'Full advance' : 'Payment given only' }}</b>@endif</td><td>{{ $entry['status'] }}</td></tr>
         @empty
             <tr><td colspan="4" class="text-center">No advances or bike deductions.</td></tr>
         @endforelse

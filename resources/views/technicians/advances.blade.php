@@ -35,7 +35,7 @@
                         <td>{{ $advance->technician?->name ?? 'Former staff' }}</td>
                         <td>{{ $advance->payment_date->format('d M Y') }}</td>
                         <td>Advance: Rs. {{ number_format($advance->amount,2) }}<span class="block text-xs text-red-700">Dues deducted: Rs. {{ number_format($advance->due_recovered_amount,2) }}</span><b class="block text-emerald-700">Given: Rs. {{ number_format($advance->net_amount,2) }}</b>@if($dueRecovery)<details class="mt-2 text-xs"><summary class="cursor-pointer font-bold text-blue-700">Due breakdown</summary>@foreach($dueRecovery->allocations as $item)<p class="mt-2">{{ $item['label'] }} · {{ $item['date'] }}<span class="block">Deducted Rs. {{ number_format($item['amount'],2) }} · Due after advance Rs. {{ number_format($item['after'],2) }}</span></p>@endforeach</details>@endif</td>
-                        <td>{{ $advance->account?->name ?? 'Unavailable account' }}</td>
+                        <td>{{ $advance->account?->name ?? 'Unavailable account' }}@if($advance->payment_date->toDateString() >= \App\Models\TechnicianAdvance::ACCOUNT_DEBIT_RULE_START)<b class="block text-red-700">Account deduction: Rs. {{ number_format($advance->account_debit_amount, 2) }}</b><span class="block text-xs text-slate-500">{{ $advance->account_debit_mode === 'full' ? 'Full advance' : 'Payment given only' }}</span>@endif</td>
                         <td>{{ $advance->payment_method }}</td>
                         <td>{{ $advance->deduct_month->format('M Y') }}</td>
                         <td>{{ $advance->status }}</td>
@@ -51,6 +51,7 @@
                                                 'technician_id' => $advance->technician_id, 'staff_name' => $advance->technician?->name ?? 'Former staff',
                                                 'account_id' => $advance->account_id, 'account_name' => $advance->account?->name ?? 'Unavailable account',
                                                 'payment_date' => $advance->payment_date->toDateString(),
+                                                'account_debit_mode' => $advance->account_debit_mode ?? ($advance->payment_date->toDateString() >= \App\Models\TechnicianAdvance::ACCOUNT_DEBIT_RULE_START ? 'full' : 'net'),
                                                 'due_allocations' => app(\App\Services\StaffDueService::class)->choices($advance), 'funding' => $advance->funding_allocations, 'amount' => $advance->amount, 'payment_method' => $advance->payment_method,
                                                 'deduct_month' => $advance->deduct_month->format('Y-m'), 'note' => $advance->note,
                                             ];
@@ -128,6 +129,8 @@
                 for (const name of ['technician_id', 'payment_date', 'amount', 'account_id', 'payment_method', 'deduct_month', 'note']) {
                     form.elements.namedItem(name).value = data[name] ?? '';
                 }
+                form.elements.namedItem('account_debit_mode').value = data.account_debit_mode;
+                form.querySelector('[data-advance-account-mode]').dataset.originalDate = data.payment_date;
                 form.dispatchEvent(new CustomEvent('staff-due-reset', {detail: {choices:data.due_allocations, advanceId:data.id}}));
                 form.querySelector('[data-outgoing-funding]').dispatchEvent(new CustomEvent('funding-reset', {detail: data.funding}));
                 dialog.showModal();
