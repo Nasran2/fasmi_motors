@@ -2,6 +2,19 @@
 <details class="card wide" id="section-account-balances" data-section="account_balances">
   <summary>
     <span class="metric-top"><span class="metric-icon">@include('owner-summary.icon', ['name' => 'account_balances'])</span><span class="label">Spare Parts &amp; Main account balances</span></span>
+    <span class="account-collection-heading">Collections on {{ \Carbon\Carbon::parse($snapshot['date'])->format('d M Y') }}</span>
+    <span class="allocation account-collections" aria-label="Selected day's collections">
+      @foreach($snapshot['account_summary'] as $type => $account)
+      <span class="account-share {{ $type }}">
+        <span class="account-label">{{ $account['label'] }} · Collected this day</span>
+        <strong><small>Rs.</small> {{ number_format($account['sales_receipts'], 2) }}</strong>
+        <span class="account-collection-source"><span>{{ $type === 'spare_parts' ? 'Job-card parts' : 'Job cards' }}</span><b>Rs. {{ number_format($account['job_receipts'], 2) }}</b></span>
+        <span class="account-collection-source"><span>+ {{ $type === 'spare_parts' ? 'POS parts' : 'POS' }}</span><b>Rs. {{ number_format($account['pos_receipts'], 2) }}</b></span>
+      </span>
+      @endforeach
+    </span>
+    <span class="account-collection-note">Daily collection includes job-card + POS receipts for this date only. Opening balances are excluded.</span>
+    <span class="account-collection-heading">Final balances including opening</span>
     <span class="allocation account-finals" aria-label="Final account balances">
       @foreach($snapshot['account_summary'] as $type => $account)
       <span class="account-share {{ $type }}"><span class="account-label">{{ $account['label'] }} · Final balance</span><strong><small>Rs.</small> {{ number_format($account['closing'], 2) }}</strong></span>

@@ -70,6 +70,15 @@
 .os .account-share strong small { font-size:9px; font-weight:500; color:var(--muted); margin-right:2px; letter-spacing:0; }
 .os .account-finals { margin-top:18px; }
 .os .account-finals strong { font-size:clamp(20px,4vw,28px); }
+.os .account-collection-heading { display:block; margin:18px 0 10px; font-size:12px; font-weight:750; color:var(--navy); }
+.os .account-collections { margin-bottom:8px; }
+.os .account-collections .account-share { background:#f0f8f4; border-color:#c9e4d5; }
+.os .account-collections strong { font-size:clamp(24px,5vw,34px); color:#146342; }
+.os .account-collection-source { display:flex; justify-content:space-between; gap:10px; margin-top:8px; font-size:11px; color:var(--muted); }
+.os .account-collection-source b { color:var(--navy); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.os .account-collection-note { display:block; font-size:11px; line-height:1.6; color:var(--muted); }
+.os .account-collection-heading + .account-finals { margin-top:0; }
+@media(max-width:600px){.os .account-collections{grid-template-columns:minmax(0,1fr)}}
 .os .account-ledgers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; padding-top:20px; padding-bottom:20px; }
 .os .account-ledger { min-width:0; }
 .os .account-ledger h3 { margin:0 0 12px; font-size:15px; color:var(--navy); }
