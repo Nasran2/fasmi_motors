@@ -210,6 +210,14 @@
         </details>
         @endif
         @if(!$job->invoice && !in_array($job->status, ['Cancelled', 'Delivered']) && auth()->user()->canAccess('sales.receive_payments'))
+        @if($advances->isEmpty() && $job->intake?->advance_payment > 0)
+        <form method="POST" action="{{ route('jobs.advances.store', $job) }}" class="mt-4 rounded-xl bg-amber-50 p-3">
+            @csrf<x-submission-token/>
+            <p class="text-sm">Intake shows Rs. {{ number_format($job->intake->advance_payment, 2) }} ({{ $job->intake->payment_method ?: 'Cash' }}) without a job receipt. Confirm only if received and not recorded elsewhere.</p>
+            <input type="hidden" name="confirm_intake" value="1">
+            <button class="btn-secondary mt-2 w-full">Record intake advance</button>
+        </form>
+        @endif
         <button type="button" class="btn-secondary mt-4 w-full" onclick="document.getElementById('job-advance-dialog').showModal()">+ Add advance</button>
         @endif
         @if($job->invoice)

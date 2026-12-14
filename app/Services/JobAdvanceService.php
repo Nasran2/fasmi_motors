@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\AccountTransaction;
 use App\Models\AuditLog;
+use App\Models\BikeIntake;
 use App\Models\Cheque;
 use App\Models\Invoice;
 use App\Models\JobAdvance;
@@ -17,9 +18,50 @@ use Illuminate\Validation\ValidationException;
 
 class JobAdvanceService
 {
-    public function receive(JobCard $job, array $data, array $row): JobAdvance
+    public function postIntake(BikeIntake $intake): void
     {
-        return DB::transaction(function () use ($job, $data, $row) {
+        if ($intake->advance_payment <= 0) {
+            return;
+        }
+
+        abort_unless(auth()->user()->canAccess('sales.receive_payments'), 403);
+        $method = $intake->payment_method ?: 'Cash';
+        app(AccountService::class)->recordTransaction(
+            $method === 'Cash' ? 'spare_parts' : 'bank', 'income', (float) $intake->advance_payment,
+            "Advance for {$intake->intake_number} · {$intake->bike->number}", $intake, $method,
+            transactionDate: $intake->intake_date->toDateString(), category: 'job_advance'
+        );
+    }
+
+    public function attachIntake(JobCard $job, bool $confirmLegacy = false): void
+    {
+        DB::transaction(function () use ($job, $confirmLegacy) {
+            $job = JobCard::lockForUpdate()->findOrFail($job->id);
+            $intake = $job->intake;
+            if (! $intake || $intake->advance_payment <= 0 || JobAdvance::where('job_card_id', $job->id)->exists()) {
+                return;
+            }
+
+            $receipt = AccountTransaction::where('reference_type', $intake->getMorphClass())
+                ->where('reference_id', $intake->id)->where('category', 'job_advance')
+                ->where('status', 'active')->lockForUpdate()->first();
+            if (! $receipt && ! $confirmLegacy) {
+                return;
+            }
+
+            $this->receive($job, [
+                'advance_paid_at' => ($intake->intake_date ?? $intake->created_at)->toDateString(),
+                'advance_note' => "Bike intake {$intake->intake_number}",
+            ], [
+                'amount' => $intake->advance_payment,
+                'method' => $intake->payment_method ?: 'Cash',
+            ], $receipt);
+        });
+    }
+
+    public function receive(JobCard $job, array $data, array $row, ?AccountTransaction $receipt = null): JobAdvance
+    {
+        return DB::transaction(function () use ($job, $data, $row, $receipt) {
             $job = JobCard::lockForUpdate()->findOrFail($job->id);
             if ($job->invoice || in_array($job->status, ['Cancelled', 'Delivered'], true)) {
                 throw ValidationException::withMessages(['advance_amount' => 'Advances can only be added before billing an active job. Use Pay Due for an existing invoice.']);
@@ -47,7 +89,11 @@ class JobAdvanceService
                 'spare_parts_to_bank' => $row['method'] !== 'Cash',
                 'note' => $data['advance_note'] ?? null, 'created_by' => auth()->id(),
             ]);
-            if (! $cheque) {
+            if ($receipt) {
+                // Preserve the original cashier entry and its collection date.
+                $receipt->update(['reference_type' => $advance->getMorphClass(), 'reference_id' => $advance->id]);
+                app(PaymentChargeService::class)->syncForAdvance($advance, $advance->paid_at);
+            } elseif (! $cheque) {
                 $this->postReceipt($advance);
             }
             DB::table('job_card_status_logs')->insert([

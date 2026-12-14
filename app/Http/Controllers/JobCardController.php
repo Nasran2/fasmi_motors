@@ -97,6 +97,8 @@ class JobCardController extends Controller
             $job = JobCard::create($v + ['number' => 'JOB-'.$createdAt->format('ymd').'-'.Str::upper(Str::random(6)), 'created_at' => $createdAt, 'status' => $r->main_technician_id ? 'Assigned' : 'Received', 'created_by' => auth()->id(), 'internal_notes' => $r->internal_notes]);
             DB::table('job_card_status_logs')->insert(['job_card_id' => $job->id, 'new_status' => $job->status, 'changed_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now()]);
 
+            app(\App\Services\JobAdvanceService::class)->attachIntake($job);
+
             return $job;
         });
 

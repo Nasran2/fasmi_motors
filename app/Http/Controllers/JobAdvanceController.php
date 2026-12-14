@@ -18,6 +18,12 @@ class JobAdvanceController extends Controller
 {
     public function __invoke(Request $request, JobCard $job, JobAdvanceService $service): RedirectResponse
     {
+        if ($request->boolean('confirm_intake')) {
+            $service->attachIntake($job, true);
+
+            return redirect()->route('jobs.show', $job);
+        }
+
         [$data, $row] = $this->validated($request);
         $advance = $service->receive($job, $data, $row);
         $message = $this->notify($job, $advance, 'Advance saved. It covers the current job first, then old balances when billing.');

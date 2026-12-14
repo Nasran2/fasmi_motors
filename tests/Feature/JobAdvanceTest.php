@@ -236,3 +236,34 @@ test('billing an advance does not trigger a second payment SMS even when automat
     Http::assertSentCount(1);
     expect(SmsLog::count())->toBe(1)->and(SmsLog::sole()->message_type)->toBe('Job advance');
 });
+
+test('intake cash is posted once and follows the job into billing', function () {
+    $this->post(route('intakes.store'), [
+        'bike_number' => 'ADV-100', 'bike_model' => 'Yamaha', 'complaint' => 'Service',
+        'advance_payment' => 500, 'payment_method' => 'Cash',
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    $intake = BikeIntake::latest('id')->first();
+    expect(Account::systemAccount('spare_parts')->balance)->toBe(500.0);
+    $source = app(\App\Services\AccountTransactionSourceService::class);
+    $receipt = AccountTransaction::where('category', 'job_advance')->sole();
+    expect($source->details($receipt, auth()->user())['bike'])->toBe('ADV-100');
+    $this->post(route('jobs.store'), ['bike_intake_id' => $intake->id, 'priority' => 'Normal'])->assertSessionHasNoErrors();
+    $job = $intake->jobCard;
+    $job->update(['parts_total' => 1790]);
+    $this->get(route('jobs.show', $job))->assertSeeText('Advance paid')->assertSeeText('Rs. 1,290.00');
+    expect(Account::systemAccount('spare_parts')->balance)->toBe(500.0);
+    $this->post(route('jobs.invoice', $job))->assertSessionHasNoErrors();
+    expect((float) Invoice::sole()->due_amount)->toBe(1290.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(500.0);
+});
+
+test('legacy intake transfer requires confirmation and can only be recorded once', function () {
+    $this->job->intake->update(['advance_payment' => 750, 'payment_method' => 'Bank Transfer', 'intake_date' => today()]);
+    $this->get(route('jobs.show', $this->job))->assertSeeText('Record intake advance');
+    foreach ([1, 2] as $attempt) {
+        $this->post(route('jobs.advances.store', $this->job), ['confirm_intake' => 1])->assertSessionHasNoErrors();
+    }
+    expect(JobAdvance::sole()->method)->toBe('Bank Transfer')
+        ->and(Account::systemAccount('bank')->balance)->toBe(750.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(0.0);
+});

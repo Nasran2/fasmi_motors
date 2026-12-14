@@ -130,7 +130,7 @@ class BikeIntakeController extends Controller
 
     public function store(Request $r)
     {
-        $v = $r->validate(OpeningBalanceService::rules() + ['intake_date' => 'sometimes|required|date_format:Y-m-d', 'bike_number' => 'required|max:30', 'bike_model' => 'required|max:100', 'chassis_number' => ['nullable', 'string', 'max:100'], 'phone' => 'nullable|string|max:30', 'complaint' => 'required', 'customer_name' => 'nullable|max:150', 'estimated_amount' => 'nullable|numeric|min:0', 'advance_payment' => 'nullable|numeric|min:0', 'current_mileage' => 'nullable|integer|min:0', 'next_service_km' => 'nullable|integer|min:0', 'next_service_date' => 'nullable|date', 'technician_id' => 'nullable|required_if:is_technician_bike,1|exists:technicians,id']);
+        $v = $r->validate(OpeningBalanceService::rules() + ['intake_date' => 'sometimes|required|date_format:Y-m-d', 'bike_number' => 'required|max:30', 'bike_model' => 'required|max:100', 'chassis_number' => ['nullable', 'string', 'max:100'], 'phone' => 'nullable|string|max:30', 'complaint' => 'required', 'customer_name' => 'nullable|max:150', 'estimated_amount' => 'nullable|numeric|min:0', 'advance_payment' => 'nullable|numeric|decimal:0,2|min:0|max:999999999999.99', 'payment_method' => 'nullable|in:Cash,Card,Bank Transfer,QR', 'current_mileage' => 'nullable|integer|min:0', 'next_service_km' => 'nullable|integer|min:0', 'next_service_date' => 'nullable|date', 'technician_id' => 'nullable|required_if:is_technician_bike,1|exists:technicians,id']);
         $intake = DB::transaction(function () use ($r, $v) {
             $phone = $v['phone'] ?? '';
             $bike = Bike::with('customer')->where('number', strtoupper($v['bike_number']))->first();
@@ -166,7 +166,7 @@ class BikeIntakeController extends Controller
 
             $intakeDate = $v['intake_date'] ?? today()->toDateString();
 
-            return $bike->intakes()->create([
+            $intake = $bike->intakes()->create([
                 'intake_number' => BikeIntake::generateNumber($intakeDate),
                 'intake_date' => $intakeDate,
                 'complaint' => $v['complaint'],
@@ -183,6 +183,9 @@ class BikeIntakeController extends Controller
                 'next_service_date' => $r->next_service_date,
                 'created_by' => auth()->id(),
             ]);
+            app(\App\Services\JobAdvanceService::class)->postIntake($intake);
+
+            return $intake;
         });
 
         return redirect()->route('intakes.show', $intake)->with('success', 'Bike intake recorded.');
@@ -203,9 +206,15 @@ class BikeIntakeController extends Controller
 
     public function update(Request $r, BikeIntake $intake)
     {
-        $v = $r->validate(['intake_date' => 'sometimes|required|date_format:Y-m-d', 'bike_number' => 'required|max:30', 'bike_model' => 'required|max:100', 'chassis_number' => ['nullable', 'string', 'max:100'], 'phone' => 'nullable|string|max:30', 'complaint' => 'required', 'customer_name' => 'nullable|max:150', 'estimated_amount' => 'nullable|numeric|min:0', 'advance_payment' => 'nullable|numeric|min:0', 'current_mileage' => 'nullable|integer|min:0', 'next_service_km' => 'nullable|integer|min:0', 'next_service_date' => 'nullable|date', 'technician_id' => 'nullable|required_if:is_technician_bike,1|exists:technicians,id']);
+        $v = $r->validate(['intake_date' => 'sometimes|required|date_format:Y-m-d', 'bike_number' => 'required|max:30', 'bike_model' => 'required|max:100', 'chassis_number' => ['nullable', 'string', 'max:100'], 'phone' => 'nullable|string|max:30', 'complaint' => 'required', 'customer_name' => 'nullable|max:150', 'estimated_amount' => 'nullable|numeric|min:0', 'advance_payment' => 'nullable|numeric|decimal:0,2|min:0|max:999999999999.99', 'payment_method' => 'nullable|in:Cash,Card,Bank Transfer,QR', 'current_mileage' => 'nullable|integer|min:0', 'next_service_km' => 'nullable|integer|min:0', 'next_service_date' => 'nullable|date', 'technician_id' => 'nullable|required_if:is_technician_bike,1|exists:technicians,id']);
 
         DB::transaction(function () use ($r, $v, $intake) {
+            $intake = BikeIntake::lockForUpdate()->findOrFail($intake->id);
+            $locked = $intake->advance_payment > 0 || $intake->jobCard;
+            if ($locked && (($r->has('advance_payment') && (float) $r->advance_payment !== (float) $intake->advance_payment)
+                || ($intake->advance_payment > 0 && isset($v['intake_date']) && $v['intake_date'] !== $intake->intake_date?->toDateString()))) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['advance_payment' => 'Manage payments on the job card. Keep the original intake date.']);
+            }
             $phone = $v['phone'] ?? '';
             $bike = Bike::with('customer')->where('number', strtoupper($v['bike_number']))->first();
             if ($bike) {
@@ -234,7 +243,10 @@ class BikeIntakeController extends Controller
                 $bike = Bike::create(['customer_id' => $customer->id, 'number' => strtoupper($v['bike_number']), 'model' => $v['bike_model'], 'chassis_number' => $v['chassis_number'] ?? null, 'brand' => $r->brand, 'color' => $r->color, 'last_mileage' => $r->current_mileage, 'is_technician_bike' => $r->boolean('is_technician_bike'), 'technician_id' => $r->technician_id]);
             }
 
-            $intake->update(['bike_id' => $bike->id, 'intake_date' => $v['intake_date'] ?? $intake->intake_date, 'complaint' => $v['complaint'], 'current_mileage' => $r->current_mileage, 'fuel_level' => $r->fuel_level, 'condition_notes' => $r->condition_notes, 'accessories' => $r->accessories, 'estimated_delivery_date' => $r->estimated_delivery_date, 'estimated_amount' => $r->estimated_amount ?? 0, 'advance_payment' => $r->advance_payment ?? 0, 'payment_method' => $r->payment_method, 'is_service' => $r->boolean('is_service'), 'next_service_km' => $r->next_service_km, 'next_service_date' => $r->next_service_date]);
+            $intake->update(['bike_id' => $bike->id, 'intake_date' => $v['intake_date'] ?? $intake->intake_date, 'complaint' => $v['complaint'], 'current_mileage' => $r->current_mileage, 'fuel_level' => $r->fuel_level, 'condition_notes' => $r->condition_notes, 'accessories' => $r->accessories, 'estimated_delivery_date' => $r->estimated_delivery_date, 'estimated_amount' => $r->estimated_amount ?? 0, 'advance_payment' => $locked ? $intake->advance_payment : ($r->advance_payment ?? 0), 'payment_method' => $locked ? $intake->payment_method : $r->payment_method, 'is_service' => $r->boolean('is_service'), 'next_service_km' => $r->next_service_km, 'next_service_date' => $r->next_service_date]);
+            if (! $locked) {
+                app(\App\Services\JobAdvanceService::class)->postIntake($intake);
+            }
         });
 
         return redirect()->route('intakes.show', $intake)->with('success', 'Bike intake updated.');
@@ -242,6 +254,10 @@ class BikeIntakeController extends Controller
 
     public function destroy(BikeIntake $intake)
     {
+        if ($intake->advance_payment > 0) {
+            return back()->with('error', 'Cannot delete an intake with an advance payment.');
+        }
+
         if ($intake->jobCard) {
             return back()->with('error', 'Cannot delete intake because it already has a Job Card.');
         }
