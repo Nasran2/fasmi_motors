@@ -29,6 +29,40 @@ class CashierService
         Account::whereIn('code', $codes)->orderBy('id')->lockForUpdate()->get();
     }
 
+    // Fold same-day advance allocations into the original cash receipt for display.
+    // Keep later corrections, reversals and the underlying audit trail separate.
+    public function advanceCredits(string $date): array
+    {
+        $entries = AccountTransaction::whereDate('transaction_date', $date)
+            ->where('status', 'active')->where('payment_method', 'Cash')
+            ->where('reference_type', (new Payment)->getMorphClass())
+            ->whereIn('category', ['job_advance', 'invoice_revision'])
+            ->whereIn('reference_id', Payment::whereNotNull('job_advance_id')->where('status', 'Completed')->select('id'))
+            ->orderBy('id')->get();
+        $credits = [];
+        foreach ($entries->groupBy('reference_id') as $rows) {
+            $receipt = $rows->firstWhere('category', 'job_advance');
+            if (! $receipt || ! $rows->contains('category', 'invoice_revision')) {
+                continue;
+            }
+            foreach ($rows->groupBy('account_type') as $type => $share) {
+                $amount = round($share->sum('credit') - $share->sum('debit'), 2);
+                if ($amount < 0) {
+                    continue;
+                }
+                $row = clone $share->first();
+                $row->credit = $amount;
+                $row->debit = 0;
+                $row->description = $receipt->description;
+                $row->transaction_type = 'income';
+                $credits[$type][] = ['ids' => $share->modelKeys(), 'row' => $row,
+                    'revision' => round($amount - $share->where('category', 'job_advance')->sum('credit'), 2)];
+            }
+        }
+
+        return $credits;
+    }
+
     public function summary(string $date): array
     {
         $start = Carbon::parse($date)->startOfDay();
@@ -61,6 +95,7 @@ class CashierService
         // The displayed opening is the selected date's confirmed snapshot.
         // Keep the ledger closing intact and expose any reconciliation separately.
         $displayAccounts = $accounts;
+        $advanceCredits = $this->advanceCredits($date);
         $adjustmentIds = AccountTransaction::whereIn('id', $transactions->modelKeys())
             ->balanceAdjustments()->pluck('id');
         foreach ($displayAccounts as $type => &$account) {
@@ -78,9 +113,10 @@ class CashierService
             $adjustments = $transactions->where('account_id', Account::systemAccount($type)->id)
                 ->whereNotIn('category', ['cashier_opening', 'cashier_account_opening', 'cashier_washing_sweep'])
                 ->whereIn('id', $adjustmentIds);
-            $account['income'] = round($account['income'] - $adjustments->sum('credit'), 2);
+            $advanceShare = collect($advanceCredits[$type] ?? [])->sum('revision');
+            $account['income'] = round($account['income'] - $adjustments->sum('credit') + $advanceShare, 2);
             $account['outgoing'] = round($account['outgoing'] - $adjustments->sum('debit'), 2);
-            $account['adjustments'] = round($adjustments->sum('credit') - $adjustments->sum('debit') + $account['reconciliation'], 2);
+            $account['adjustments'] = round($adjustments->sum('credit') - $adjustments->sum('debit') + $account['reconciliation'] - $advanceShare, 2);
         }
         unset($account);
         $washingReceived = $collections->sum(fn ($receipt) => (int) round(($receipt['components']['washing'] ?? 0) * 100)) / 100;

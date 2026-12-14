@@ -68,6 +68,8 @@ class CashierController extends Controller
         $query = AccountTransaction::posted()->where('account_id', Account::systemAccount($values['account'])->id)
             ->whereDate('transaction_date', $date)
             ->where(fn($query) => $query->whereNull('category')->orWhereNotIn('category', ['cashier_opening', 'cashier_account_opening', 'cashier_washing_sweep']));
+        $shares = collect(app(CashierService::class)->advanceCredits($date)[$values['account']] ?? []);
+        $query->whereNotIn('id', $shares->pluck('ids')->flatten());
         $reconciliation = 0;
         $recordedOpening = null;
         $ledgerOpening = null;
@@ -95,7 +97,17 @@ class CashierController extends Controller
             $reversedTotal = (float) (clone $query)->where('status', 'reversed')->sum($side);
             $activeTotal = round($total - $reversedTotal, 2);
         }
-        $rows = $query->orderByDesc('transaction_date')->orderByDesc('id')->paginate(25)->withQueryString();
+        if ($side === 'credit' && $shares->isNotEmpty()) {
+            $credits = $shares->pluck('row')->where('credit', '>', 0);
+            $total = round($total + $credits->sum('credit'), 2);
+            $activeTotal = round($total - $reversedTotal, 2);
+            $items = $query->get()->concat($credits)->sortBy([['transaction_date', 'desc'], ['id', 'desc']]);
+            $page = (int) ($values['page'] ?? 1);
+            $rows = new \Illuminate\Pagination\LengthAwarePaginator($items->forPage($page, 25)->values(), $items->count(), 25, $page, ['path' => $request->url()]);
+            $rows->withQueryString();
+        } else {
+            $rows = $query->orderByDesc('transaction_date')->orderByDesc('id')->paginate(25)->withQueryString();
+        }
         $details = $rows->getCollection()->mapWithKeys(fn($row) => [$row->id => $sources->details($row, $request->user())]);
 
         return view('cashier.movements-popup', compact('date', 'side', 'label', 'rows', 'details', 'total', 'reversedTotal', 'activeTotal', 'reconciliation', 'recordedOpening', 'ledgerOpening', 'postedAdjustments'));

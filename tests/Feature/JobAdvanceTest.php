@@ -267,3 +267,23 @@ test('legacy intake transfer requires confirmation and can only be recorded once
         ->and(Account::systemAccount('bank')->balance)->toBe(750.0)
         ->and(Account::systemAccount('spare_parts')->balance)->toBe(0.0);
 });
+
+test('cashier shows the discounted parts and main shares of a billed cash advance', function () {
+    $this->job->update(['parts_total' => 1790, 'fixed_discount' => 10, 'labor_total' => 1500, 'washing_total' => 600]);
+    $this->post(route('jobs.advances.store', $this->job), array_replace($this->data, ['advance_amount' => 3000]))->assertSessionHasNoErrors();
+    $date = today()->toDateString();
+    $cashier = app(\App\Services\CashierService::class);
+    expect((float) $cashier->summary($date)['cash_received'])->toBe(3000.0);
+    $this->post(route('jobs.invoice', $this->job), ['payments' => [['amount' => 5000, 'method' => 'Cash', 'account_id' => Account::systemAccount('main')->id]]])->assertSessionHasNoErrors();
+    $summary = $cashier->summary($date);
+    expect((float) $summary['cash_received'])->toBe(3880.0);
+    foreach (['main' => 2100.0, 'spare_parts' => 1780.0] as $account => $amount) {
+        expect((float) Account::systemAccount($account)->balance)->toBe($amount)
+            ->and((float) $summary['cashier_funds'][$account])->toBe($amount)
+            ->and((float) $summary['display_accounts'][$account]['income'])->toBe($amount)
+            ->and((float) $summary['display_accounts'][$account]['adjustments'])->toBe(0.0);
+        $this->get(route('cashier.movements', compact('account', 'date') + ['side' => 'credit']))
+            ->assertOk()->assertSeeText(number_format($amount, 2))->assertSeeText($account === 'main' ? '1,220.00' : '1,780.00');
+    }
+    $this->get(route('jobs.show', $this->job))->assertSeeText('Main Account Rs. 1,220.00')->assertSeeText('Spare Parts Account Rs. 1,780.00');
+});

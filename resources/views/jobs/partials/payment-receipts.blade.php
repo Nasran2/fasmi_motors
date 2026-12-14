@@ -7,6 +7,13 @@
         @php
             $receipt = $receiptGroup->first();
             $paymentInvoice = $receipt->invoice;
+            $advanceSplit = $receipt->job_advance_id && $receipt->method === 'Cash' && $receipt->status === 'Completed'
+                ? App\Models\AccountTransaction::posted()->where('reference_type', $receipt->getMorphClass())
+                    ->whereIn('reference_id', $receiptGroup->pluck('id'))->get()->groupBy('account_type')
+                    ->map(fn ($entries, $type) => [App\Services\CashierService::ACCOUNTS[$type] ?? $type, round($entries->sum('credit') - $entries->sum('debit'), 2)])
+                    ->filter(fn ($share) => $share[1] != 0)
+                    ->map(fn ($share) => $share[0].' Rs. '.number_format($share[1], 2))->implode(' · ')
+                : null;
             $snapshot = app(App\Services\PaymentCorrectionService::class)->receiptSnapshot($receiptGroup);
             $blockedReason = $receiptGroup->map(fn ($item) => $item->correction_block_reason)->filter()->first();
             $primaryInvoice = $receipt->source_job_card_id === $job->id ? ($job->invoice ?? $paymentInvoice) : $paymentInvoice;
@@ -18,7 +25,7 @@
         <div class="rounded-xl border border-slate-200 p-3 text-xs">
             <div class="flex justify-between gap-3"><span class="font-semibold">{{ $receipt->number ?: 'Legacy receipt' }}</span><span class="font-bold">Rs. {{ number_format($receipt->method === 'Salary Deduction' ? $snapshot['amount'] : $snapshot['received_amount'], 2) }}</span></div>
             <p class="mt-1 text-slate-500">{{ $paymentInvoice->number }} · {{ $receipt->paid_at->format('d M Y') }}</p>
-            <p class="mt-1">{{ $receipt->method }} · {{ $receipt->status }} · {{ $receipt->receiving_account_label }}</p>
+            <p class="mt-1">{{ $receipt->method }} · {{ $receipt->status }} · {{ $advanceSplit ?: $receipt->receiving_account_label }}</p>
             @if($receipt->method === 'Salary Deduction' && $receipt->salarySheet)
             <p class="mt-2 rounded-lg bg-emerald-50 p-2 font-bold text-emerald-800">Rs. {{ number_format($receipt->amount,2) }} deducted from salary <a href="{{ route('technicians.salaries.slip',$receipt->salarySheet) }}#staff-bike-repair-deductions" class="underline">{{ $receipt->salarySheet->number }}</a></p>
             @if($receipt->status === 'Completed' && auth()->user()->canAccess('technician.salaries'))<a class="mt-2 inline-block font-bold text-blue-700 underline" href="{{ route('technicians.salaries.repairs.edit',$receipt) }}">Correct deduction with reason</a>@endif
