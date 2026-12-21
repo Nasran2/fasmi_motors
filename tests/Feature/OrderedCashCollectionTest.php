@@ -161,3 +161,29 @@ test('cent receipts follow priority and full settlement retains existing discoun
     $this->invoice->update(['subtotal' => 250, 'total' => 225, 'parts_amount' => 150, 'service_amount' => 100, 'labor_amount' => 0, 'washing_amount' => 0, 'discount' => 25]);
     expect(app(AccountService::class)->receiptAllocation($this->invoice, 22500))->toBe(['spare_parts' => 12500, 'washing' => 0, 'main' => 10000]);
 });
+
+test('settling an excessive discount preserves named components and balanced account allocations', function (array $amounts) {
+    $this->invoice->update(['subtotal' => 1400, 'total' => 1150, 'discount' => 250,
+        'service_amount' => 1000, 'labor_amount' => 200, 'washing_amount' => 100,
+        'parts_amount' => 100, 'due_amount' => 1150]);
+    $service = app(AccountService::class);
+    foreach ($amounts as $amount) {
+        $payment = ($this->receive)($amount);
+        $components = $service->paymentComponentAllocation($this->invoice, $payment);
+        expect(array_keys($components))->toBe(['service', 'labor', 'washing', 'other', 'spare_parts'])
+            ->and(array_sum($components))->toBe($amount * 100);
+    }
+    $totals = array_fill_keys(['service', 'labor', 'washing', 'other', 'spare_parts'], 0);
+    foreach ($this->invoice->payments as $payment) {
+        foreach ($service->paymentComponentAllocation($this->invoice, $payment) as $type => $cents) {
+            $totals[$type] += $cents;
+        }
+    }
+    expect($totals)->toBe(['service' => 100000, 'labor' => 20000, 'washing' => 10000, 'other' => 0, 'spare_parts' => -15000])
+        ->and(Account::systemAccount('main')->balance)->toBe(1300.0)
+        ->and(Account::systemAccount('washing')->balance)->toBe(0.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(-150.0);
+    $count = AccountTransaction::count();
+    $service->reallocateInvoiceReceipts($this->invoice);
+    expect(AccountTransaction::count())->toBe($count);
+})->with(['single receipt' => [[1150]], 'final due receipt' => [[400, 750]]]);

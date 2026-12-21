@@ -1,0 +1,45 @@
+FASMI MOTORS - DUE PAYMENT ERROR FIX
+16 December 2026
+
+ERROR
+Undefined array key "spare_parts"
+app/Services/AccountService.php, originally line 592
+
+WHY IT HAPPENS
+When a final receipt settles certain heavily discounted bills, the payment allocator
+combines each component's receipt amount with its remaining budget. It used array_map()
+with two arrays, which replaces the named component keys with numeric keys. The next
+line then tries to update spare_parts, but that name is no longer present, causing
+HTTP 500. Other payments do not enter this special discount-settlement branch.
+
+FIX
+A loop now combines component amounts by name. This preserves service, labor,
+washing, other, and spare_parts through the final discount calculation and keeps
+the existing ledger allocation policy.
+
+INSTALL
+1. Back up your current app/Services/AccountService.php on the Fasmi Motors server.
+2. Upload app/Services/AccountService.php from this ZIP to the same path in the
+   Laravel application root (the folder containing artisan), replacing the old file.
+3. Run from that application root:
+
+   php artisan optimize:clear
+
+4. Refresh the job page. Check its current payment history and due balance, then
+   retry any outstanding payment.
+
+Only ONE application file needs replacement. No database migration, SQL import,
+Composer dependency update, or frontend build is required.
+
+VALIDATION
+- Reproduced the screenshot's exact error at line 592 before changing the service.
+- Four new regression cases now pass: full discounted receipts, final receipts after
+  partial payment, named component totals, and the actual job due-payment endpoint.
+- The payment-related suite ran 162 tests: 155 passed; 7 existing bank/cheque tests
+  failed in exactly the same way with the original AccountService as well.
+- PHP syntax and patch whitespace checks passed. The two regression test files pass
+  Pint. AccountService has existing Pint formatting warnings also present originally.
+- Tests used the dedicated testing database.
+
+This ZIP is for the Fasmi Motors application version in the local workspace.
+The update still needs to be uploaded to the website server.

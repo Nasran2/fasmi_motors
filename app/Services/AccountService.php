@@ -588,7 +588,10 @@ class AccountService
             $allocation['other'] += $remaining;
             if ($discountDeficit < 0 && $total > 0 && $paid < $total && $paid + $amount >= $total) {
                 // Finish the bill with the full Main share and charge the discount to Spare Parts.
-                $allocation = array_map(fn ($amount, $budget) => $amount + $budget, $allocation, $budgets);
+                // Preserve component names; mapping two arrays replaces them with numeric keys.
+                foreach ($budgets as $type => $budget) {
+                    $allocation[$type] += $budget;
+                }
                 $allocation['spare_parts'] += $discountDeficit;
                 $budgets = array_fill_keys(array_keys($budgets), 0);
             }

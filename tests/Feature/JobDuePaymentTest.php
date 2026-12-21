@@ -234,3 +234,23 @@ test('bill selection cannot pay another customer', function ($otherCustomer) {
     $this->post(route('jobs.dues.payment', $this->job), ['paid_at' => today()->toDateString(), 'invoice_ids' => [$invoice->id], 'payments' => [$this->payment]])->assertSessionHasErrors('invoice_ids.0');
     expect(Payment::count())->toBe(0)->and((float) $invoice->fresh()->due_amount)->toBe(1000.0);
 })->with([true]);
+
+test('discounted job due payment settles without losing spare parts allocations', function (array $amounts) {
+    $this->job->update(['labor_total' => 200, 'washing_total' => 100, 'parts_total' => 100, 'fixed_discount' => 250]);
+    $this->invoice->update(['subtotal' => 1400, 'total' => 1150, 'discount' => 250,
+        'service_amount' => 1000, 'labor_amount' => 200, 'washing_amount' => 100,
+        'parts_amount' => 100, 'due_amount' => 1150]);
+    foreach ($amounts as $amount) {
+        $this->from(route('jobs.show', $this->job))->post(route('jobs.dues.payment', $this->job), [
+            'paid_at' => today()->toDateString(), 'invoice_ids' => [$this->invoice->id],
+            'payments' => [array_replace($this->payment, ['amount' => $amount])],
+        ])->assertRedirect(route('jobs.show', $this->job))->assertSessionHasNoErrors();
+    }
+    expect((float) $this->invoice->fresh()->due_amount)->toBe(0.0)
+        ->and((float) $this->invoice->fresh()->paid_amount)->toBe(1150.0)
+        ->and($this->invoice->fresh()->status)->toBe('Paid')
+        ->and((float) $this->invoice->payments()->sum('amount'))->toBe(1150.0)
+        ->and($this->invoice->payments()->count())->toBe(count($amounts))
+        ->and(Account::systemAccount('main')->balance)->toBe(1300.0)
+        ->and(Account::systemAccount('spare_parts')->balance)->toBe(-150.0);
+})->with(['full due' => [[1150]], 'remaining due' => [[400, 750]]]);
