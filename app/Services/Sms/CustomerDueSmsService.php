@@ -2,10 +2,12 @@
 
 namespace App\Services\Sms;
 
+use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Setting;
 use App\Models\SmsLog;
 use App\Models\SmsSetting;
+use App\Support\CustomerDueQuery;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -13,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class CustomerDueSmsService
 {
-    public const TEMPLATE = 'Dear {customer_name}, your outstanding balance for {invoice_numbers} is Rs. {due_amount}. Please arrange payment. Thank you. - {business_name}';
+    public const TEMPLATE = 'Payment reminder: {bike_numbers}. Dear {customer_name}, your outstanding balance for {invoice_numbers} is Rs. {due_amount}. Please arrange payment. Thank you. - {business_name}';
 
     public function prepare(array $invoiceIds, string $template): array
     {
@@ -22,7 +24,7 @@ class CustomerDueSmsService
         if ($invoices->count() !== count(array_unique($invoiceIds))) {
             throw ValidationException::withMessages(['invoice_ids' => 'Some selected invoices are no longer unpaid or available. Refresh the due list.']);
         }
-        $recipients = $invoices->groupBy(fn ($invoice) => $this->customer($invoice)?->id ?? 'invoice-'.$invoice->id)
+        $recipients = $invoices->groupBy(fn ($invoice) => $this->customer($invoice)->id ?? 'invoice-'.$invoice->id)
             ->map(fn ($group, $key) => $this->recipient($group, (string) $key, $template))->values()->all();
         $token = (string) Str::uuid();
         Cache::put($this->key($token), ['recipients' => $recipients, 'template' => $template], now()->addMinutes(10));
@@ -81,30 +83,36 @@ class CustomerDueSmsService
 
     private function invoices(array $ids): Collection
     {
-        return Invoice::with(['customer', 'bike.customer', 'jobCard.intake.bike.customer'])
-            ->whereIn('id', $ids)->whereNotIn('status', ['Cancelled', 'Paid'])
-            ->where('invoice_type', '!=', 'Quotation')->where('due_amount', '>', 0)->orderBy('id')->get();
+        return CustomerDueQuery::build()->with(['customer', 'bike.customer', 'jobCard.intake.bike.customer'])
+            ->whereIn('id', $ids)->orderBy('id')->get();
     }
 
-    private function customer(?Invoice $invoice): mixed
+    private function customer(?Invoice $invoice): ?Customer
     {
-        return $invoice?->customer ?? $invoice?->bike?->customer ?? $invoice?->jobCard?->intake?->bike?->customer;
+        if ($invoice === null) {
+            return null;
+        }
+
+        return $invoice->customer ?? $invoice->bike->customer ?? $invoice->jobCard->customer ?? null;
     }
 
     private function recipient(Collection $invoices, string $key, string $template): array
     {
         $customer = $this->customer($invoices->first());
-        $phone = (string) ($customer?->phone ?? '');
+        $phone = (string) ($customer->phone ?? '');
         $due = $invoices->sum(fn ($invoice) => (int) round((float) $invoice->due_amount * 100)) / 100;
+        $bikes = $invoices->map(fn ($invoice) => ($invoice->bike ?? $invoice->jobCard?->bike)?->number)
+            ->filter()->unique()->values()->implode(', ');
         $message = strtr($template, [
             '{customer_name}' => $customer?->name ?: 'Customer', '{due_amount}' => number_format($due, 2),
             '{invoice_numbers}' => $invoices->pluck('number')->implode(', '),
             '{business_name}' => (string) Setting::valueFor('business_name', 'Fasmir Motors'),
+            '{bike_numbers}' => $bikes ?: 'Customer account',
         ]);
-        $fingerprint = hash('sha256', json_encode([$customer?->id, $phone, $customer?->name, $invoices->map(fn ($invoice) => [$invoice->id, $this->customer($invoice)?->id, $invoice->due_amount])->all()]));
+        $fingerprint = hash('sha256', json_encode([$customer?->id, $phone, $customer?->name, $bikes, $message, $invoices->map(fn ($invoice) => [$invoice->id, $this->customer($invoice)?->id, $invoice->due_amount])->all()]));
 
         return ['key' => $key, 'invoice_ids' => $invoices->pluck('id')->all(), 'name' => $customer?->name ?: 'Walk-in', 'phone' => $phone,
-            'due' => number_format($due, 2), 'message' => $message, 'fingerprint' => $fingerprint,
+            'bikes' => $bikes ?: 'Customer account', 'due' => number_format($due, 2), 'message' => $message, 'fingerprint' => $fingerprint,
             'error' => ! $phone ? 'Customer has no phone number.' : (! PhoneFormatter::isValid(PhoneFormatter::format($phone)) ? 'Customer phone number is invalid.' : (mb_strlen($message) > 1000 ? 'Message exceeds 1,000 characters. Select fewer invoices or shorten the message.' : null))];
     }
 }

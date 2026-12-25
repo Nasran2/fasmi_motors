@@ -6,12 +6,12 @@
   <div class="mt-4" data-due-sms-editor>
     <label for="due-sms-template" class="label">Message template</label>
     <textarea id="due-sms-template" rows="4" maxlength="1000" class="field">{{ \App\Models\Setting::valueFor('sms_tmpl_due', \App\Services\Sms\CustomerDueSmsService::TEMPLATE) }}</textarea>
-    <div class="mt-2 flex flex-wrap gap-2 text-xs text-slate-500"><code>{customer_name}</code><code>{due_amount}</code><code>{invoice_numbers}</code><code>{business_name}</code></div>
+    <div class="mt-2 flex flex-wrap gap-2 text-xs text-slate-500"><code>{bike_numbers}</code><code>{customer_name}</code><code>{due_amount}</code><code>{invoice_numbers}</code><code>{business_name}</code></div>
   </div>
   <p role="status" aria-live="polite" data-due-sms-status class="mt-4 text-sm text-slate-600"></p>
   <div data-due-sms-preview class="mt-4 divide-y divide-slate-200"></div>
   <div class="mt-5 flex flex-wrap justify-end gap-2">
-    <a href="{{ route('sms.logs') }}" class="btn-secondary">SMS Logs</a>
+    @if(auth()->user()->canAccess('sms.logs'))<a href="{{ route('sms.logs') }}" class="btn-secondary">SMS Logs</a>@endif
     <button type="button" data-due-sms-preview-button class="btn-secondary">Preview Messages</button>
     <button type="button" data-due-sms-send class="btn-primary" hidden disabled>Send SMS</button>
   </div>
@@ -32,7 +32,9 @@
   const checks = [...document.querySelectorAll('[data-due-sms-select]')];
   const selectAll = document.querySelector('[data-due-sms-all]');
   const bulkButton = document.querySelector('[data-due-sms-bulk]');
-  let selectedIds = [], batch = null, busy = false, finished = false;
+  const filteredButton = document.querySelector('[data-due-sms-filtered]');
+  const filters = @js($filters);
+  let selectedIds = [], mode = 'selected', batch = null, busy = false, finished = false;
   const selected = () => checks.filter(input => input.checked).map(input => Number(input.value));
   const updateSelection = () => {
     const count = selected().length;
@@ -51,14 +53,15 @@
     sendButton.hidden = !batch?.recipients.some(recipient => !recipient.error);
     sendButton.disabled = value || finished || !batch?.recipients.some(recipient => !recipient.error);
   };
-  const open = ids => {
-    selectedIds = ids; batch = null; finished = false;
-    previewList.replaceChildren(); status.textContent = `${ids.length} selected invoice${ids.length === 1 ? '' : 's'}.`;
+  const open = (ids, scope = 'selected') => {
+    selectedIds = ids; mode = scope; batch = null; finished = false;
+    previewList.replaceChildren(); status.textContent = mode === 'filtered' ? 'All bills matching the applied filters, across every page.' : `${ids.length} selected invoice${ids.length === 1 ? '' : 's'}.`;
     sendButton.textContent = 'Send SMS'; setBusy(false); dialog.showModal();
     prepare();
   };
   document.querySelectorAll('[data-due-sms-one]').forEach(button => button.addEventListener('click', () => open([Number(button.dataset.dueSmsOne)])));
   bulkButton.addEventListener('click', () => open(selected()));
+  filteredButton.addEventListener('click', () => open([], 'filtered'));
   closeButton.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   template.addEventListener('input', () => {
@@ -82,7 +85,7 @@
     for (const recipient of batch.recipients) {
       const row = document.createElement('div'); row.className = 'py-3';
       const heading = document.createElement('p'); heading.className = 'text-sm font-semibold';
-      heading.textContent = `${recipient.name} | ${recipient.phone || 'No phone'} | Rs. ${recipient.due}`;
+      heading.textContent = `${recipient.bikes} | ${recipient.name} | ${recipient.phone || 'No phone'} | Rs. ${recipient.due}`;
       const message = document.createElement('p'); message.className = 'mt-2 whitespace-pre-wrap break-words text-sm text-slate-600'; message.textContent = recipient.message;
       const result = document.createElement('p'); result.className = 'mt-2 text-xs font-semibold text-slate-600';
       result.dataset.recipientKey = recipient.key; result.textContent = recipient.error || 'Ready';
@@ -93,7 +96,7 @@
     if (busy) return;
     batch = null; finished = false; sendButton.textContent = 'Send SMS'; setBusy(true); status.textContent = 'Preparing messages...'; previewList.replaceChildren();
     try {
-      batch = await post(@js(route('customers.dues.sms.preview')), {invoice_ids: selectedIds, template: template.value});
+      batch = await post(@js(route('customers.dues.sms.preview')), {mode, ...(mode === 'filtered' ? {filters} : {invoice_ids: selectedIds}), template: template.value});
       render();
       previewButton.textContent = 'Refresh Preview';
       const count = batch.recipients.filter(recipient => !recipient.error).length;

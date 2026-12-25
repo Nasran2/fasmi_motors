@@ -12,10 +12,12 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\JobCard;
 use App\Models\Payment;
+use App\Models\SmsSetting;
 use App\Models\Technician;
 use App\Services\OpeningBalanceService;
 use App\Services\SettlementService;
 use App\Services\WorkshopService;
+use App\Support\CustomerDueQuery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +45,7 @@ class CustomerBikeController extends Controller
                         ->orWhereHas('bikes', fn ($b) => $b->where('number', 'like', "%{$term}%"));
                     if ($clean !== '') {
                         $x->orWhereRaw("replace(replace(phone, '-', ''), ' ', '') like ?", ["%{$clean}%"])
-                          ->orWhereHas('bikes', fn ($b) => $b->whereRaw("replace(replace(number, '-', ''), ' ', '') like ?", ["%{$clean}%"]));
+                            ->orWhereHas('bikes', fn ($b) => $b->whereRaw("replace(replace(number, '-', ''), ' ', '') like ?", ["%{$clean}%"]));
                     }
                     if (count($words) > 1) {
                         $x->orWhere(function ($sub) use ($words) {
@@ -249,43 +251,22 @@ class CustomerBikeController extends Controller
 
     public function dues(Request $request)
     {
-        $query = Invoice::query()->with(['customer', 'bike.customer', 'jobCard.intake.bike.customer', 'payments'])
-            ->where('status', '!=', 'Cancelled')->where('due_amount', '>', 0)
-            ->when($request->q, function ($q, $term) {
-                $term = trim($term);
-                $clean = preg_replace('/[^A-Za-z0-9]/', '', $term);
-                $words = array_filter(explode(' ', $term));
-                $q->where(function ($x) use ($term, $clean, $words) {
-                    $x->where('number', 'like', "%{$term}%")
-                        ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', "%{$term}%")->orWhere('phone', 'like', "%{$term}%"))
-                        ->orWhereHas('jobCard.intake.bike', fn ($b) => $b->where('number', 'like', "%{$term}%"));
-                    if ($clean !== '') {
-                        $x->orWhereRaw("replace(replace(number, '-', ''), ' ', '') like ?", ["%{$clean}%"])
-                            ->orWhereHas('customer', fn ($c) => $c->whereRaw("replace(replace(phone, '-', ''), ' ', '') like ?", ["%{$clean}%"]))
-                            ->orWhereHas('jobCard.intake.bike', fn ($b) => $b->whereRaw("replace(replace(number, '-', ''), ' ', '') like ?", ["%{$clean}%"]));
-                    }
-                    if (count($words) > 1) {
-                        $x->orWhere(function ($sub) use ($words) {
-                            foreach ($words as $w) {
-                                $sub->where(function ($wSub) use ($w) {
-                                    $wSub->where('number', 'like', "%{$w}%")
-                                        ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', "%{$w}%")->orWhere('phone', 'like', "%{$w}%"))
-                                        ->orWhereHas('jobCard.intake.bike', fn ($b) => $b->where('number', 'like', "%{$w}%"));
-                                });
-                            }
-                        });
-                    }
-                });
-            })
-            ->when($request->from, fn ($q, $date) => $q->whereDate('due_date', '>=', $date))
-            ->when($request->to, fn ($q, $date) => $q->whereDate('due_date', '<=', $date))
-            ->when($request->minimum, fn ($q, $value) => $q->where('due_amount', '>=', $value))
-            ->when($request->status === 'overdue', fn ($q) => $q->whereDate('due_date', '<', today()))
-            ->latest();
+        $filters = $request->validate(CustomerDueQuery::rules($request->all()));
+        $query = CustomerDueQuery::build($filters);
+        $settings = SmsSetting::instance();
 
         return view('customers.dues', [
-            'invoices' => $query->paginate(15)->withQueryString(), 'accounts' => Account::where('active', true)->get(),
-            'stats' => ['total' => Invoice::where('due_amount', '>', 0)->sum('due_amount'), 'customers' => Invoice::where('due_amount', '>', 0)->distinct()->count(DB::raw('coalesce(customer_id, job_card_id)')), 'overdue' => Invoice::where('due_amount', '>', 0)->whereDate('due_date', '<', today())->sum('due_amount'), 'collections' => Payment::where('status', 'Completed')->whereDate('paid_at', today())->sum('amount')],
+            'invoices' => (clone $query)->with(['customer', 'bike.customer', 'jobCard.intake.bike.customer', 'payments'])
+                ->latest()->orderByDesc('id')->paginate(15)->withQueryString(),
+            'accounts' => Account::where('active', true)->get(),
+            'filters' => $filters,
+            'smsReady' => $settings->enabled && $settings->manual_sms_enabled,
+            'stats' => [
+                'total' => (clone $query)->sum('due_amount'),
+                'customers' => (clone $query)->distinct()->count(DB::raw('coalesce(customer_id, job_card_id, id)')),
+                'overdue' => (clone $query)->whereDate('due_date', '<', today())->sum('due_amount'),
+                'collections' => Payment::where('status', 'Completed')->whereDate('paid_at', today())->sum('amount'),
+            ],
         ]);
     }
 

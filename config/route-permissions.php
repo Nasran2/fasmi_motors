@@ -26,6 +26,7 @@ return [
         'customers.dues.payment' => 'sales.receive_payments',
         'customers.payment' => 'sales.receive_payments',
         'customers.dues' => 'customer.view_due',
+        'customers.dues.sms.*' => ['customer.view_due', 'sms.send'],
         'customers.ownership.store' => 'bike.change_ownership',
         'customers.ownership' => 'bike.change_ownership',
         'customers.bikes.create' => 'bike.add',

@@ -1,7 +1,10 @@
 <?php
 
+use App\Models\Bike;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\JobCard;
+use App\Models\Role;
 use App\Models\SmsLog;
 use App\Models\SmsSetting;
 use App\Models\User;
@@ -117,4 +120,93 @@ test('provider failure is logged accurately and replay does not retry the same b
     expect($log->failure_reason)->toContain('Insufficient')->and($log->sent_at)->toBeNull();
     $this->post(route('sms.resend', $log))->assertSessionHas('error');
     Http::assertSentCount(1);
+});
+
+test('all filtered reminders include matching bills beyond the current page only', function () {
+    $bike = $this->customer->bikes()->create(['number' => 'WP-ABC-1234', 'model' => 'Honda']);
+    $ids = collect(range(1, 18))->map(fn () => dueSmsInvoice($this->customer, [
+        'bike_id' => $bike->id, 'bill_date' => today()->subDays(3),
+    ])->id)->all();
+    dueSmsInvoice($this->customer, ['bill_date' => today()->subDays(20)]);
+    dueSmsInvoice($this->customer, ['shop_type' => 'helmet', 'bike_id' => $bike->id]);
+    $filters = ['q' => 'ABC1234', 'date_type' => 'bill_date', 'from' => today()->subDays(5)->toDateString(), 'to' => today()->toDateString()];
+    $this->get(route('customers.dues', $filters))->assertOk()
+        ->assertViewHas('invoices', fn ($invoices) => $invoices->total() === 18 && $invoices->count() === 15)
+        ->assertSeeInOrder(['Bike Number', 'Customer Name', 'Phone Number']);
+    $preview = $this->postJson(route('customers.dues.sms.preview'), [
+        'mode' => 'filtered', 'filters' => $filters, 'template' => CustomerDueSmsService::TEMPLATE,
+    ])->assertOk()->json();
+    expect($preview['recipients'])->toHaveCount(1)
+        ->and($preview['recipients'][0]['invoice_ids'])->toBe($ids)
+        ->and($preview['recipients'][0]['bikes'])->toBe('WP-ABC-1234')
+        ->and($preview['recipients'][0]['due'])->toBe('9,000.00');
+    Http::assertNothingSent();
+});
+
+test('opening balances without due dates can be filtered by bill date and searched by bike and customer', function () {
+    $bike = $this->customer->bikes()->create(['number' => 'OPEN-1234', 'model' => 'Honda']);
+    $invoice = dueSmsInvoice($this->customer, ['bike_id' => $bike->id, 'invoice_type' => 'Opening Due',
+        'due_date' => null, 'created_at' => today()->subDays(7)]);
+    foreach (['OPEN1234', 'Due Customer', '0771234567', 'OPEN1234 Customer'] as $search) {
+        $this->get(route('customers.dues', ['q' => $search, 'from' => today()->subDays(8)->toDateString()]))
+            ->assertOk()->assertViewHas('invoices', fn ($invoices) => $invoices->modelKeys() === [$invoice->id]);
+    }
+    $this->get(route('customers.dues', ['date_type' => 'due_date', 'from' => today()->subDays(8)->toDateString()]))
+        ->assertOk()->assertViewHas('invoices', fn ($invoices) => $invoices->isEmpty());
+});
+
+test('quick job reminders resolve bike and customer even when the invoice has no direct links', function () {
+    $bike = $this->customer->bikes()->create(['number' => 'QUICK-900', 'model' => 'Yamaha']);
+    $job = JobCard::create(['number' => 'JOB-QUICK-DUE', 'is_quick_job' => true,
+        'quick_bike_id' => $bike->id, 'quick_customer_id' => $this->customer->id, 'created_by' => auth()->id()]);
+    $invoice = dueSmsInvoice($this->customer, ['customer_id' => null, 'job_card_id' => $job->id]);
+    foreach (['QUICK900', 'Due Customer', '0771234567'] as $search) {
+        $this->get(route('customers.dues', ['q' => $search]))->assertOk()->assertSeeText('QUICK-900')
+            ->assertViewHas('invoices', fn ($invoices) => $invoices->modelKeys() === [$invoice->id]);
+    }
+    $preview = dueSmsPreview([$invoice->id]);
+    expect($preview['recipients'][0]['message'])->toContain('QUICK-900', 'Due Customer')
+        ->and($preview['recipients'][0]['phone'])->toBe('0771234567');
+});
+
+test('due date range status and minimum apply equally to list and bulk preview', function () {
+    $matching = dueSmsInvoice($this->customer, ['due_date' => today()->subDays(3), 'due_amount' => 600]);
+    dueSmsInvoice($this->customer, ['due_date' => today()->subDays(3), 'due_amount' => 100]);
+    dueSmsInvoice($this->customer, ['due_date' => today()->addDay()]);
+    dueSmsInvoice($this->customer, ['due_date' => today()->subDays(20)]);
+    $filters = ['date_type' => 'due_date', 'from' => today()->subDays(5)->toDateString(),
+        'to' => today()->toDateString(), 'status' => 'overdue', 'minimum' => 500];
+    $this->get(route('customers.dues', $filters))->assertOk()
+        ->assertViewHas('invoices', fn ($invoices) => $invoices->modelKeys() === [$matching->id]);
+    $this->postJson(route('customers.dues.sms.preview'), ['mode' => 'filtered', 'filters' => $filters, 'template' => CustomerDueSmsService::TEMPLATE])
+        ->assertOk()->assertJsonPath('recipients.0.invoice_ids', [$matching->id]);
+});
+
+test('empty filtered batches and invalid date ranges cannot prepare reminders', function () {
+    $payload = ['mode' => 'filtered', 'template' => CustomerDueSmsService::TEMPLATE];
+    $this->postJson(route('customers.dues.sms.preview'), $payload)->assertUnprocessable();
+    $filters = ['from' => '2026-06-10', 'to' => '2026-06-01'];
+    $this->getJson(route('customers.dues', $filters))->assertUnprocessable();
+    $this->postJson(route('customers.dues.sms.preview'), $payload + ['filters' => $filters])->assertUnprocessable();
+    $this->get(route('customers.dues', ['to' => today()->toDateString()]))->assertOk();
+    Http::assertNothingSent();
+});
+
+test('viewing customer dues does not grant permission to send SMS', function () {
+    $invoice = dueSmsInvoice($this->customer);
+    $role = Role::create(['name' => 'Due Viewer', 'permissions' => ['customer.view_due']]);
+    $this->actingAs(User::factory()->create(['role_id' => $role->id]));
+    $this->get(route('customers.dues'))->assertOk()->assertDontSee('data-due-sms-bulk', false)->assertDontSee('data-due-sms-one', false);
+    $this->postJson(route('customers.dues.sms.preview'), ['invoice_ids' => [$invoice->id], 'template' => CustomerDueSmsService::TEMPLATE])->assertForbidden();
+    $this->postJson(route('customers.dues.sms.send'), ['token' => (string) Str::uuid(), 'recipient_key' => '1'])->assertForbidden();
+    Http::assertNothingSent();
+});
+
+test('bike number changes invalidate a previously prepared reminder', function () {
+    $bike = Bike::create(['customer_id' => $this->customer->id, 'number' => 'OLD-123', 'model' => 'Honda']);
+    $preview = dueSmsPreview([dueSmsInvoice($this->customer, ['bike_id' => $bike->id])->id]);
+    $bike->update(['number' => 'NEW-456']);
+    $this->postJson(route('customers.dues.sms.send'), ['token' => $preview['token'], 'recipient_key' => $preview['recipients'][0]['key']])
+        ->assertJsonPath('status', 'skipped');
+    Http::assertNothingSent();
 });
