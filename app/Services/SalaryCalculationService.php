@@ -94,9 +94,7 @@ class SalaryCalculationService
             && ! $row->is_leave_day && ! isset($closedDates[$row->date->toDateString()]));
         $explicitAbsent = $unpaidRows->count();
         $approvedLeave = $records->whereIn('status', ['Leave', 'Paid Leave'])->where('is_leave_day', false)->count();
-        $presentStatuses = ['Present', 'Late', 'Early Leave', 'Auto Closed', 'Worked on Leave Day'];
-        $fullPresent = $records->whereIn('status', $presentStatuses)->count();
-        $halfDays = $records->whereIn('status', ['Half Day', 'Morning Half Day', 'Evening Half Day'])->count();
+        $halfDays = $records->whereIn('status', AttendanceCalculationService::HALF_DAY_STATUSES)->count();
         $technician = Technician::findOrFail($technicianId);
         $noPayRate = $this->dailySalary($technician);
         $settings = SalarySetting::firstOrCreate([]);
@@ -121,9 +119,8 @@ class SalaryCalculationService
         $halfDayAdjustment = ($halfDays + $timingHalfDays) * 0.5;
         // Leave days track weekly shop closing days only (e.g. Fridays); holidays have their own card.
         $leaveDays = $calendar['weekly_leave_days'];
-        $absentRaw = $explicitAbsent + $halfDayAdjustment;
-        $absentDays = fmod((float) $absentRaw, 1.0) === 0.0 ? (int) $absentRaw : round((float) $absentRaw, 2);
-        $presentDays = max(0, $fullPresent + $halfDays * 0.5 - $timingHalfDays * 0.5);
+        $absentDays = AttendanceCalculationService::formatDays((float) ($explicitAbsent + $halfDayAdjustment));
+        $presentDays = AttendanceCalculationService::formatDays(max(0, (float) AttendanceCalculationService::countPresentDays($records) - $timingHalfDays * 0.5));
 
         return [
             'total_month_days' => $start->diffInDays($end) + 1,
@@ -137,7 +134,7 @@ class SalaryCalculationService
             'approved_leave_days' => $approvedLeave,
             'leave_days' => $leaveDays,
             'present_days' => $presentDays,
-            'worked_days' => $fullPresent + ($halfDays * .5),
+            'worked_days' => AttendanceCalculationService::countPresentDays($records),
             // Missing rows are not silently treated as absence: imports/manual attendance must
             // explicitly create an Absent row so an incomplete import cannot underpay staff.
             // Absent days include full absences plus 0.5 for each half day missed.

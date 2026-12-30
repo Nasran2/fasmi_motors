@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Services\AttendanceCalculationService;
 use App\Support\SpreadsheetSafeText;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +40,7 @@ class TechnicianAttendanceExport implements FromQuery, ShouldAutoSize, WithHeadi
             'OT Amount (Rs.)',
             'Deduction Amount (Rs.)',
             'Status',
+            'Present Days',
             'Auto Checkout',
             'Manual Edit',
             'Note',
@@ -60,6 +62,7 @@ class TechnicianAttendanceExport implements FromQuery, ShouldAutoSize, WithHeadi
             (float) $row->ot_amount > 0 ? number_format((float) $row->ot_amount, 2, '.', '') : '0.00',
             (float) $row->deduction_amount > 0 ? number_format((float) $row->deduction_amount, 2, '.', '') : '0.00',
             $row->status,
+            AttendanceCalculationService::presentWeight($row->status),
             $row->is_auto_checkout ? 'Yes (Closing Time)' : 'No',
             $row->is_manual_edit ? 'Yes' : 'No',
             SpreadsheetSafeText::escape($row->note ?? ''),

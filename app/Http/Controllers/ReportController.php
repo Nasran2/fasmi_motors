@@ -23,6 +23,7 @@ use App\Models\Technician;
 use App\Models\TechnicianAttendance;
 use App\Models\TechnicianContribution;
 use App\Models\TechnicianSalarySheet;
+use App\Services\AttendanceCalculationService;
 use App\Services\SalaryCycleService;
 use App\Support\CashBook;
 use App\Support\PrintDocument;
@@ -405,8 +406,7 @@ class ReportController extends Controller
         [$from, $to] = $this->payrollDateRange($r);
         $q = TechnicianAttendance::with('technician')->whereBetween('date', [$from->toDateString(), $to->toDateString()])->when($r->technician, fn ($q, $v) => $q->where('technician_id', $v))->when($r->status, fn ($q, $v) => $q->where('status', $v))
             ->when($r->search, fn ($q, $s) => $q->whereHas('technician', fn ($t) => $t->where('name', 'like', "%{$s}%")));
-        $present = ['Present', 'Late', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Early Leave', 'Auto Closed', 'Worked on Leave Day'];
-        $stats = ['present' => (clone $q)->whereIn('status', $present)->count(), 'absent' => (clone $q)->whereIn('status', ['Absent', 'No Pay Leave'])->count(), 'late' => (clone $q)->where('late_minutes', '>', 0)->count(), 'leave' => (clone $q)->whereIn('status', ['Leave', 'Paid Leave'])->count(), 'ot_amount' => (clone $q)->sum('ot_amount'), 'deduction_amount' => (clone $q)->sum('deduction_amount')];
+        $stats = ['present' => AttendanceCalculationService::countPresentDays((clone $q)->get(['status'])), 'absent' => (clone $q)->whereIn('status', ['Absent', 'No Pay Leave'])->count(), 'late' => (clone $q)->where('late_minutes', '>', 0)->count(), 'leave' => (clone $q)->whereIn('status', ['Leave', 'Paid Leave'])->count(), 'ot_amount' => (clone $q)->sum('ot_amount'), 'deduction_amount' => (clone $q)->sum('deduction_amount')];
         $rows = $this->rows($q->orderByDesc('date'), $r);
 
         return $this->render($r, 'attendance', compact('rows', 'stats', 'from', 'to'));

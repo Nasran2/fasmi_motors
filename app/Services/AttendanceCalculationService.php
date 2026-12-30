@@ -17,7 +17,30 @@ class AttendanceCalculationService
 {
     public const NON_WORK_STATUSES = ['Absent', 'No Pay Leave', 'Leave', 'Paid Leave', 'Holiday', 'Holiday Leave', 'Weekly Leave', 'Poya Leave', 'No Shift', 'Not Worked'];
 
+    public const FULL_PRESENT_STATUSES = ['Present', 'Late', 'Early Leave', 'Auto Closed', 'Worked on Leave Day'];
+
     public const HALF_DAY_STATUSES = ['Half Day', 'Morning Half Day', 'Evening Half Day'];
+
+    public const PRESENT_STATUSES = ['Present', 'Late', 'Early Leave', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Worked on Leave Day', 'Auto Closed'];
+
+    public static function presentWeight(?string $status): float
+    {
+        return match ($status) {
+            'Present', 'Late', 'Early Leave', 'Auto Closed', 'Worked on Leave Day' => 1.0,
+            'Half Day', 'Morning Half Day', 'Evening Half Day' => 0.5,
+            default => 0.0,
+        };
+    }
+
+    public static function formatDays(float $days): int|float
+    {
+        return fmod($days, 1.0) === 0.0 ? (int) $days : round($days, 2);
+    }
+
+    public static function countPresentDays(Collection $records): int|float
+    {
+        return self::formatDays((float) $records->sum(fn ($row) => self::presentWeight($row->status ?? null)));
+    }
 
     private HolidayService $holidayService;
 
@@ -321,16 +344,15 @@ class AttendanceCalculationService
 
     public function summarize(Collection $records): array
     {
-        $presentStatuses = ['Present', 'Late', 'Early Leave', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Worked on Leave Day', 'Auto Closed'];
         $absentStatuses = ['Absent', 'No Pay Leave'];
-        $leaveStatuses = ['Leave', 'Paid Leave', 'Holiday Leave', 'Weekly Leave', 'Poya Leave', 'Holiday'];
+        $presentDays = self::countPresentDays($records);
 
         $summary = [
             'working_days' => $records->count(),
-            'worked_days' => round((float) $records->whereIn('status', $presentStatuses)->sum(fn ($row) => in_array($row->status, ['Half Day', 'Morning Half Day', 'Evening Half Day'], true) ? 0.5 : 1), 2),
-            'present_days' => $records->whereIn('status', $presentStatuses)->count(),
+            'worked_days' => $presentDays,
+            'present_days' => $presentDays,
             'absent_days' => $records->whereIn('status', $absentStatuses)->count(),
-            'half_days' => $records->whereIn('status', ['Half Day', 'Morning Half Day', 'Evening Half Day'])->count(),
+            'half_days' => $records->whereIn('status', self::HALF_DAY_STATUSES)->count(),
 
             'weekly_leave_days' => $records->where('leave_type', 'Weekly Leave')->count(),
             'public_holiday_days' => $records->where('leave_type', 'Public Holiday')->count(),

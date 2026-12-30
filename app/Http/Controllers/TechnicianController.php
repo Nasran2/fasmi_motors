@@ -153,7 +153,6 @@ class TechnicianController extends Controller
             ->whereBetween('date', [$from->toDateString(), $to->toDateString()]);
         $records = (clone $query)->orderByDesc('date')->paginate(31)->withQueryString();
 
-        $presentStatuses = ['Present', 'Late', 'Half Day', 'Morning Half Day', 'Evening Half Day', 'Early Leave', 'Auto Closed', 'Worked on Leave Day'];
         $batch = $request->filled('batch') ? AttendanceImportBatch::where('imported_by', auth()->id())->find($request->batch) : null;
         $calendarService = app(HolidayService::class);
         $shopCalendar = $calendarService->calendar();
@@ -203,12 +202,7 @@ class TechnicianController extends Controller
             'salarySettings' => $salarySettings,
             'otSlabs' => OtSlabRule::where('status', 'Active')->orderBy('from_minutes')->get(),
             'stats' => [
-                'present' => (clone $query)->whereIn('status', $presentStatuses)->count(),
-                'absent' => (clone $query)->whereIn('status', ['Absent', 'No Pay Leave'])->count(),
-                'late' => (clone $query)->where('late_minutes', '>', 0)->count(),
-                'leave' => (clone $query)->whereIn('status', ['Leave', 'Paid Leave'])->count(),
-                'ot' => (clone $query)->sum('ot_hours'),
-                'present' => $allFilteredRecords->whereIn('status', $presentStatuses)->count(),
+                'present' => AttendanceCalculationService::countPresentDays($allFilteredRecords),
                 'absent' => $allFilteredRecords->whereIn('status', ['Absent', 'No Pay Leave'])->count(),
                 'late' => $allFilteredRecords->where('late_minutes', '>', 0)->count(),
                 'early_leave' => $allFilteredRecords->where('early_leave_minutes', '>', 0)->count(),
