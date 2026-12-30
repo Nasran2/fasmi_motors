@@ -162,7 +162,7 @@ it('calculates an exact live salary preview and tracks finalized sources and ove
         ->assertJsonPath('net_payable', 25650)
         ->assertJsonPath('balance_amount', -2000)
         ->assertJsonPath('overpaid_amount', 2000)
-        ->assertJsonPath('attendance.absent_days', 1)
+        ->assertJsonPath('attendance.absent_days', 1.5)
         ->assertJsonPath('advance_summary.count', 1)
         ->assertJsonPath('pending_deductions.count', 1);
 

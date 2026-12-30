@@ -76,6 +76,7 @@ class TechnicianSalarySheet extends Model
             'half_days' => 'float',
             'present_days' => 'float',
             'total_present_days' => 'float',
+            'absent_days' => 'float',
             'total_absent_days' => 'float',
             'worked_days' => 'float',
         ];

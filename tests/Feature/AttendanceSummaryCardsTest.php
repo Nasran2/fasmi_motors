@@ -46,8 +46,8 @@ test('attendance print cards include the payslip summary with weighted half days
     $cards = app(AttendanceReportSummaryService::class)->cards($records, Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'), $this->staff);
     $values = attendanceCardValues($cards);
     expect($values)->toMatchArray([
-        'Working days' => 25.0, 'Present' => 4.5, 'Absent / unpaid' => 1.0,
-        'Leave days' => 6.5, 'Holidays' => 1, 'Half days' => 1.0, 'Late days' => 1, 'Early leave' => 1,
+        'Working days' => 25.0, 'Present' => 4.5, 'Absent / unpaid' => 1.5,
+        'Leave days' => 4.0, 'Holidays' => 1, 'Half days' => 1.0, 'Late days' => 1, 'Early leave' => 1,
         'Worked on leave' => 1, 'Worked hours' => '37.50', 'OT hours' => '3.25', 'Auto check-in' => 1,
         'Auto checkout' => 1, 'Paid leave' => 1.0, 'Total OT Amount' => 'Rs. 650.00',
     ])->not->toHaveKeys(['Total Records', 'Total Deductions']);
@@ -75,7 +75,7 @@ test('filtered export cards use only the requested staff dates and status', func
     $this->get(route('technicians.attendance.export', ['filter_type' => 'range', 'from' => '2026-11-01', 'to' => '2026-11-03',
         'technician' => $this->staff->id, 'status' => 'Half Day', 'format' => 'pdf']))->assertOk()->assertHeader('content-type', 'application/pdf');
     $values = attendanceCardValues($captured['attendanceCards']);
-    expect($values)->toBe(['Working days' => 3.0, 'Present' => .5, 'Leave days' => .5, 'Half days' => 1.0,
+    expect($values)->toBe(['Working days' => 3.0, 'Present' => .5, 'Absent / unpaid' => .5, 'Half days' => 1.0,
         'Worked hours' => '4.00']);
     expect($captured['records'])->toHaveCount(1)->and($captured['records']->first()->technician_id)->toBe($this->staff->id);
 });
@@ -89,7 +89,7 @@ test('all staff totals add each staff member once and empty selected staff still
     $all = attendanceCardValues($service->cards(TechnicianAttendance::with('technician')->get(), $from, $to));
     expect($all)->toMatchArray(['Working days' => 50.0, 'Present' => 5.5, 'Worked hours' => '47.50'])->not->toHaveKey('Total Records');
     $empty = attendanceCardValues($service->cards(collect(), $from, $to, $other));
-    expect($empty)->toBe(['Working days' => 25.0, 'Leave days' => 5.0, 'Holidays' => 1]);
+    expect($empty)->toBe(['Working days' => 25.0, 'Leave days' => 4.0, 'Holidays' => 1]);
     expect($service->cards(collect(), $from, $to))->toBe([]);
 
     $minuteRows = TechnicianAttendance::with('technician')->where('date', '2026-11-02')->get();
@@ -109,6 +109,41 @@ test('attendance cards include half days converted from late occurrences without
     }
     $before = TechnicianAttendance::orderBy('id')->get()->toArray();
     $cards = attendanceCardValues(app(AttendanceReportSummaryService::class)->cards(TechnicianAttendance::with('technician')->get(), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-30'), $this->staff));
-    expect($cards)->toMatchArray(['Half days' => 2.0, 'Present' => 6.0, 'Late days' => 3, 'Leave days' => 7.0]);
+    expect($cards)->toMatchArray(['Half days' => 2.0, 'Present' => 6.0, 'Late days' => 3, 'Absent / unpaid' => 2.0, 'Leave days' => 4.0]);
     expect(TechnicianAttendance::orderBy('id')->get()->toArray())->toBe($before)->and(TechnicianSalarySheet::count())->toBe(0);
+});
+
+test('leave days count weekly shop closing days only while holidays stay separate and half days add 0.5 to absent days without double deduction', function () {
+    HolidayDate::create(['holiday_name' => 'December Poya', 'holiday_date' => '2026-12-23', 'holiday_type' => 'Poya Holiday', 'is_active' => true, 'is_leave_enabled' => true]);
+    $dailyStaff = Technician::create([
+        'name' => 'Chamara Daily', 'phone' => '0771009999', 'salary_type' => 'Daily',
+        'salary_period_mode' => 'normal_calendar', 'basic_salary' => 75000, 'daily_salary' => 3000,
+        'commission_type' => 'Manual only', 'epf_eligible' => false, 'etf_eligible' => false, 'active' => true,
+    ]);
+
+    foreach (\Carbon\CarbonPeriod::create('2026-12-01', '2026-12-31') as $day) {
+        if ($day->isFriday()) {
+            TechnicianAttendance::create(['technician_id' => $dailyStaff->id, 'date' => $day->toDateString(), 'status' => 'Weekly Leave', 'is_leave_day' => true, 'leave_type' => 'Weekly Leave', 'created_by' => auth()->id()]);
+        } elseif ($day->toDateString() === '2026-12-23') {
+            TechnicianAttendance::create(['technician_id' => $dailyStaff->id, 'date' => $day->toDateString(), 'status' => 'Holiday', 'is_leave_day' => true, 'leave_type' => 'Poya Holiday', 'created_by' => auth()->id()]);
+        } elseif ($day->toDateString() === '2026-12-10') {
+            TechnicianAttendance::create(['technician_id' => $dailyStaff->id, 'date' => $day->toDateString(), 'status' => 'Half Day', 'working_minutes' => 240, 'working_hours' => 4, 'created_by' => auth()->id()]);
+        } else {
+            TechnicianAttendance::create(['technician_id' => $dailyStaff->id, 'date' => $day->toDateString(), 'status' => 'Present', 'working_minutes' => 540, 'working_hours' => 9, 'created_by' => auth()->id()]);
+        }
+    }
+
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $dailyStaff->id, 'month' => '2026-12'])->assertSessionHasNoErrors();
+    $sheet = TechnicianSalarySheet::where('technician_id', $dailyStaff->id)->sole();
+    $cards = AttendanceSummaryCards::fromSalarySheet($sheet);
+
+    // 31 days in Dec 2026 = 4 Fridays + 1 Poya + 26 working days. 1 Half Day -> 25.5 Present, 0.5 Absent/unpaid.
+    expect($cards['Working days'])->toBe(26.0)
+        ->and($cards['Leave days'])->toBe(4.0)
+        ->and($cards['Holidays'])->toBe(1)
+        ->and($cards['Present'])->toBe(25.5)
+        ->and($cards['Absent / unpaid'])->toBe(0.5)
+        ->and($cards['Half days'])->toBe(1.0)
+        ->and((float) $sheet->half_day_deduction)->toBe(1500.0)
+        ->and((float) $sheet->no_pay_deduction)->toBe(0.0);
 });

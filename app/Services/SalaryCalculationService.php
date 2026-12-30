@@ -118,10 +118,11 @@ class SalaryCalculationService
             return (float) $record->deduction_amount - $calculated;
         });
 
-        $baseWorkingDays = (float) $calendar['total_working_days'];
-        $baseLeaveDays = (float) ($calendar['weekly_leave_days'] + $calendar['public_holiday_days'] + $calendar['poya_holiday_days'] + $calendar['custom_holiday_days'] + $approvedLeave);
         $halfDayAdjustment = ($halfDays + $timingHalfDays) * 0.5;
-        $leaveDays = $baseLeaveDays + $halfDayAdjustment;
+        // Leave days track weekly shop closing days only (e.g. Fridays); holidays have their own card.
+        $leaveDays = $calendar['weekly_leave_days'];
+        $absentRaw = $explicitAbsent + $halfDayAdjustment;
+        $absentDays = fmod((float) $absentRaw, 1.0) === 0.0 ? (int) $absentRaw : round((float) $absentRaw, 2);
         $presentDays = max(0, $fullPresent + $halfDays * 0.5 - $timingHalfDays * 0.5);
 
         return [
@@ -139,7 +140,9 @@ class SalaryCalculationService
             'worked_days' => $fullPresent + ($halfDays * .5),
             // Missing rows are not silently treated as absence: imports/manual attendance must
             // explicitly create an Absent row so an incomplete import cannot underpay staff.
-            'absent_days' => $explicitAbsent,
+            // Absent days include full absences plus 0.5 for each half day missed.
+            'absent_days' => $absentDays,
+            'unpaid_absent_days' => $explicitAbsent,
             'half_days' => $halfDays + $timingHalfDays,
             'attendance_half_days' => $halfDays,
             'timing_half_day_penalties' => $timing['penalties'],
@@ -292,7 +295,8 @@ class SalaryCalculationService
         $workedOnLeavePay = round($workedOnLeaveAuto + $workedOnLeaveManual, 2);
         $paidAmount = max(0, (float) ($custom['paid_amount'] ?? 0));
         $noPayRate = $dailySalary;
-        $noPay = $technician->salary_type === 'Hourly' ? 0 : round($attendance['absent_days'] * $noPayRate, 2);
+        $unpaidFullDays = (int) ($attendance['unpaid_absent_days'] ?? $attendance['absent_days']);
+        $noPay = $technician->salary_type === 'Hourly' ? 0 : round($unpaidFullDays * $noPayRate, 2);
         $contributions = $this->calculateEPFETF($technician);
         $gross = $this->calculateGrossSalary($attendanceSalary, $otAmount, $commission, $allowances, $manualAdditions, $workedOnLeavePay);
         $deductionParts = [
@@ -337,7 +341,7 @@ class SalaryCalculationService
         $payBasis = match ($technician->salary_type) {
             'Weekly' => 'Rs. '.number_format((float) $technician->basic_salary, 2).' per week × '.$attendance['salary_period_days'].' calendar days ÷ 7',
             'Hourly' => number_format($regularHours, 2).' regular hours + '.number_format($paidLeaveHours, 2).' paid leave hours × Rs. '.number_format((float) $technician->hourly_salary, 2).'/hour; '.$otBasis,
-            'Daily' => 'Rs. '.number_format((float) $technician->basic_salary, 2).' full basic salary; unpaid leave / absence: '.$attendance['absent_days'].' day(s) × Rs. '.number_format($noPayRate, 2),
+            'Daily' => 'Rs. '.number_format((float) $technician->basic_salary, 2).' full basic salary; unpaid leave / absence: '.$unpaidFullDays.' day(s) × Rs. '.number_format($noPayRate, 2),
             default => 'Rs. '.number_format((float) $technician->basic_salary, 2).' monthly basic salary',
         };
 
@@ -388,7 +392,7 @@ class SalaryCalculationService
             'employee_epf' => $contributions['employee_epf_amount'],
             'company_epf' => $contributions['company_epf_amount'],
             'company_etf' => $contributions['company_etf_amount'],
-            'calculation_snapshot' => ['attendance_records' => app(SalarySheetDetailService::class)->captureAttendance($technician->id, $start->toDateString(), $end->toDateString()), 'old_balances' => $debt['items'], 'debt_summary' => $debt['summary'], 'generated_at' => now()->toIso8601String(), 'salary_cycle' => $cycle, 'technician' => $technicianData, 'attendance_summary' => $attendance, 'advance_summary' => $advance, 'pending_deductions' => $pendingDeductions, 'commissions' => $commissions->map(fn ($row) => ['id' => $row->id, 'amount' => round((float) $row->amount, 2)])->all(), 'inputs' => $custom, 'earnings' => ['worked_on_leave_auto' => $workedOnLeaveAuto, 'worked_on_leave_manual' => $workedOnLeaveManual, 'worked_on_leave_days' => $attendance['worked_on_leave_days'], 'worked_on_leave_rate' => $leaveWorkRate, 'pay_basis' => $payBasis, 'gross' => $gross, 'salary_type' => $technician->salary_type, 'salary_basis' => in_array($technician->salary_type, ['Daily', 'Monthly'], true) ? 'full_basic' : 'period_earnings', 'unpaid_leave_days' => $attendance['absent_days'], 'unpaid_leave_rate' => $noPayRate, 'regular_hours' => round($regularHours, 4), 'paid_leave_hours' => $paidLeaveHours, 'hourly_rate' => (float) $technician->hourly_salary, 'weekly_rate' => $technician->salary_type === 'Weekly' ? (float) $technician->basic_salary : null], 'deductions' => $deductionParts, 'contributions' => $contributions],
+            'calculation_snapshot' => ['attendance_records' => app(SalarySheetDetailService::class)->captureAttendance($technician->id, $start->toDateString(), $end->toDateString()), 'old_balances' => $debt['items'], 'debt_summary' => $debt['summary'], 'generated_at' => now()->toIso8601String(), 'salary_cycle' => $cycle, 'technician' => $technicianData, 'attendance_summary' => $attendance, 'advance_summary' => $advance, 'pending_deductions' => $pendingDeductions, 'commissions' => $commissions->map(fn ($row) => ['id' => $row->id, 'amount' => round((float) $row->amount, 2)])->all(), 'inputs' => $custom, 'earnings' => ['worked_on_leave_auto' => $workedOnLeaveAuto, 'worked_on_leave_manual' => $workedOnLeaveManual, 'worked_on_leave_days' => $attendance['worked_on_leave_days'], 'worked_on_leave_rate' => $leaveWorkRate, 'pay_basis' => $payBasis, 'gross' => $gross, 'salary_type' => $technician->salary_type, 'salary_basis' => in_array($technician->salary_type, ['Daily', 'Monthly'], true) ? 'full_basic' : 'period_earnings', 'unpaid_leave_days' => $unpaidFullDays, 'unpaid_leave_rate' => $noPayRate, 'regular_hours' => round($regularHours, 4), 'paid_leave_hours' => $paidLeaveHours, 'hourly_rate' => (float) $technician->hourly_salary, 'weekly_rate' => $technician->salary_type === 'Weekly' ? (float) $technician->basic_salary : null], 'deductions' => $deductionParts, 'contributions' => $contributions],
         ];
     }
 
