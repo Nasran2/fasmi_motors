@@ -118,11 +118,11 @@ it('uses the selected staff period in attendance salary history and salary slips
     }
     $this->getJson(route('technicians.salaries.preview', ['technician_id' => $this->staff->id, 'month' => '2026-10']))->assertOk()
         ->assertJsonPath('salary_period_start', '2026-10-01')->assertJsonPath('salary_period_end', '2026-10-31')
-        ->assertJsonPath('attendance.present_days', 3)->assertJsonPath('attendance_salary_amount', 30000);
+        ->assertJsonPath('attendance.present_days', 3)->assertJsonPath('attendance_salary_amount', 26000);
     $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-10'])->assertSessionHasNoErrors();
     $sheet = TechnicianSalarySheet::firstOrFail();
     expect($sheet->period_start->toDateString())->toBe('2026-10-01')->and($sheet->period_end->toDateString())->toBe('2026-10-31')
-        ->and((float) $sheet->net_payable)->toBe(30000.0)->and($sheet->salary_period_days)->toBe(31);
+        ->and((float) $sheet->net_payable)->toBe(26000.0)->and($sheet->salary_period_days)->toBe(31);
     $this->get(route('technicians.history', ['technician' => $this->staff->id, 'month' => '2026-10']))->assertOk()
         ->assertViewHas('historyPeriod', fn ($p) => $p['salary_period_start'] === '2026-10-01' && $p['salary_period_end'] === '2026-10-31')
         ->assertViewHas('technician', fn ($staff) => $staff->attendance->count() === 3);

@@ -191,3 +191,70 @@ test('staff attendance dashboard, exports, reports, salary preview, and slip com
     $excelSum = $export->query()->get()->sum(fn ($row) => $export->map($row)[12]);
     expect((float) $excelSum)->toBe($expectedPresent);
 });
+
+test('daily salary basic equals daily rate times period working days while monthly basic stays fixed', function () {
+    HolidayDate::create([
+        'holiday_name' => 'Poya day', 'holiday_date' => '2026-12-23',
+        'holiday_type' => 'Poya Holiday', 'is_active' => true, 'is_leave_enabled' => true,
+    ]);
+
+    $ihab = Technician::create([
+        'name' => 'Ihab Daily', 'phone' => '0773000003', 'salary_type' => 'Daily',
+        'salary_period_mode' => 'month_end_last_day', 'basic_salary' => 65000, 'daily_salary' => 2600,
+        'epf_eligible' => false, 'etf_eligible' => false, 'active' => true,
+    ]);
+    $monthly = Technician::create([
+        'name' => 'Monthly Peer', 'phone' => '0773000009', 'salary_type' => 'Monthly',
+        'salary_period_mode' => 'month_end_last_day', 'basic_salary' => 65000, 'daily_salary' => 2600,
+        'epf_eligible' => false, 'etf_eligible' => false, 'active' => true,
+    ]);
+
+    $workingDates = collect(\Carbon\CarbonPeriod::create('2026-11-30', '2026-12-30'))
+        ->reject(fn ($d) => $d->isFriday() || $d->toDateString() === '2026-12-23')
+        ->map->toDateString()
+        ->values();
+    expect($workingDates)->toHaveCount(26);
+
+    // Scenario 1: All 26 working days present -> Basic = 26 * 2600 = 67,600, Absent = 0, Net = 67,600
+    foreach ($workingDates as $date) {
+        TechnicianAttendance::create(['technician_id' => $ihab->id, 'date' => $date, 'status' => 'Present', 'working_minutes' => 540, 'working_hours' => 9, 'created_by' => auth()->id()]);
+        TechnicianAttendance::create(['technician_id' => $monthly->id, 'date' => $date, 'status' => 'Present', 'working_minutes' => 540, 'working_hours' => 9, 'created_by' => auth()->id()]);
+    }
+
+    $daily26 = app(SalaryCalculationService::class)->generateSalaryPreview($ihab->id, '2026-12');
+    $monthly26 = app(SalaryCalculationService::class)->generateSalaryPreview($monthly->id, '2026-12');
+    expect($daily26['attendance_salary_amount'])->toBe(67600.0)
+        ->and($daily26['no_pay_deduction'])->toBe(0.0)
+        ->and($daily26['net_payable'])->toBe(67600.0)
+        ->and($monthly26['attendance_salary_amount'])->toBe(65000.0)
+        ->and($monthly26['net_payable'])->toBe(65000.0);
+
+    // Scenario 2: 22 worked, 4 absent -> Basic = 67,600, Unpaid deduction = 4 * 2600 = 10,400, Net = 57,200 (22 * 2600)
+    foreach ($workingDates->take(4) as $date) {
+        TechnicianAttendance::where('technician_id', $ihab->id)->where('date', $date)->update(['status' => 'Absent', 'deduction_amount' => 2600]);
+        TechnicianAttendance::where('technician_id', $monthly->id)->where('date', $date)->update(['status' => 'Absent', 'deduction_amount' => 2600]);
+    }
+    $this->post(route('technicians.salaries.store'), ['technician_id' => $ihab->id, 'month' => '2026-12'])->assertSessionHasNoErrors();
+    $ihabSheet = TechnicianSalarySheet::where('technician_id', $ihab->id)->sole();
+    expect((float) $ihabSheet->base_earnings)->toBe(67600.0)
+        ->and((float) $ihabSheet->no_pay_deduction)->toBe(10400.0)
+        ->and((float) $ihabSheet->net_payable)->toBe(57200.0);
+    $this->get(route('technicians.salaries.slip', $ihabSheet))->assertOk()
+        ->assertSeeText('67,600.00')->assertSeeText('10,400.00');
+
+    // Monthly peer keeps fixed 65,000 basic - 10,400 = 54,600
+    $monthly22 = app(SalaryCalculationService::class)->generateSalaryPreview($monthly->id, '2026-12');
+    expect($monthly22['attendance_salary_amount'])->toBe(65000.0)
+        ->and($monthly22['no_pay_deduction'])->toBe(10400.0)
+        ->and($monthly22['net_payable'])->toBe(54600.0);
+
+    // Scenario 3: 25 worked (1 absent) -> 65,000; 23 worked (3 absent) -> 59,800
+    TechnicianAttendance::where('technician_id', $ihab->id)->whereIn('date', $workingDates->take(3))->update(['status' => 'Present', 'deduction_amount' => 0]);
+    $daily25 = app(SalaryCalculationService::class)->generateSalaryPreview($ihab->id, '2026-12');
+    expect($daily25['attendance_salary_amount'])->toBe(67600.0)->and($daily25['no_pay_deduction'])->toBe(2600.0)->and($daily25['net_payable'])->toBe(65000.0);
+
+    TechnicianAttendance::where('technician_id', $ihab->id)->whereIn('date', $workingDates->take(3))->update(['status' => 'Absent', 'deduction_amount' => 2600]);
+    TechnicianAttendance::where('technician_id', $ihab->id)->where('date', $workingDates[3])->update(['status' => 'Present', 'deduction_amount' => 0]);
+    $daily23 = app(SalaryCalculationService::class)->generateSalaryPreview($ihab->id, '2026-12');
+    expect($daily23['attendance_salary_amount'])->toBe(67600.0)->and($daily23['no_pay_deduction'])->toBe(7800.0)->and($daily23['net_payable'])->toBe(59800.0);
+});

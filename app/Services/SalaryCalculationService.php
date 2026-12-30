@@ -120,7 +120,7 @@ class SalaryCalculationService
         // Leave days track weekly shop closing days only (e.g. Fridays); holidays have their own card.
         $leaveDays = $calendar['weekly_leave_days'];
         $absentDays = AttendanceCalculationService::formatDays((float) ($explicitAbsent + $halfDayAdjustment));
-        $presentDays = AttendanceCalculationService::formatDays(max(0, (float) AttendanceCalculationService::countPresentDays($records) - $timingHalfDays * 0.5));
+        $presentDays = round(max(0, (float) AttendanceCalculationService::countPresentDays($records) - $timingHalfDays * 0.5), 2);
 
         return [
             'total_month_days' => $start->diffInDays($end) + 1,
@@ -271,7 +271,7 @@ class SalaryCalculationService
             throw ValidationException::withMessages(['hourly_salary' => 'Set this staff member’s hourly pay rate before generating salary.']);
         }
         $attendanceSalary = match ($technician->salary_type) {
-            'Daily' => (float) $technician->basic_salary,
+            'Daily' => round($dailySalary * (float) $attendance['total_working_days'], 2),
             'Weekly' => round((float) $technician->basic_salary * $attendance['salary_period_days'] / 7, 2),
             'Hourly' => round((float) $technician->hourly_salary * ($regularHours + $paidLeaveHours), 2),
             default => (float) $technician->basic_salary,
@@ -338,7 +338,7 @@ class SalaryCalculationService
         $payBasis = match ($technician->salary_type) {
             'Weekly' => 'Rs. '.number_format((float) $technician->basic_salary, 2).' per week × '.$attendance['salary_period_days'].' calendar days ÷ 7',
             'Hourly' => number_format($regularHours, 2).' regular hours + '.number_format($paidLeaveHours, 2).' paid leave hours × Rs. '.number_format((float) $technician->hourly_salary, 2).'/hour; '.$otBasis,
-            'Daily' => 'Rs. '.number_format((float) $technician->basic_salary, 2).' full basic salary; unpaid leave / absence: '.$unpaidFullDays.' day(s) × Rs. '.number_format($noPayRate, 2),
+            'Daily' => $attendance['total_working_days'].' working days × Rs. '.number_format($dailySalary, 2).' = Rs. '.number_format($attendanceSalary, 2).' basic salary; unpaid leave / absence: '.$unpaidFullDays.' day(s) × Rs. '.number_format($noPayRate, 2),
             default => 'Rs. '.number_format((float) $technician->basic_salary, 2).' monthly basic salary',
         };
 
