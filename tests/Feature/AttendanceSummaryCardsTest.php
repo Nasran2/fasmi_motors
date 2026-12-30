@@ -48,9 +48,9 @@ test('attendance print cards include the payslip summary with weighted half days
     expect($values)->toMatchArray([
         'Working days' => 25.0, 'Present' => 4.5, 'Absent / unpaid' => 1.5,
         'Leave days' => 4.0, 'Holidays' => 1, 'Half days' => 1.0, 'Late days' => 1, 'Early leave' => 1,
-        'Worked on leave' => 1, 'Worked hours' => '37.50', 'OT hours' => '3.25', 'Auto check-in' => 1,
-        'Auto checkout' => 1, 'Paid leave' => 1.0, 'Total OT Amount' => 'Rs. 650.00',
-    ])->not->toHaveKeys(['Total Records', 'Total Deductions']);
+        'Worked on leave' => 1, 'Worked hours' => '37.50', 'OT hours' => '3.25',
+        'Paid leave' => 1.0, 'Total OT Amount' => 'Rs. 650.00',
+    ])->not->toHaveKeys(['Total Records', 'Total Deductions', 'Auto check-in', 'Auto checkout']);
     $this->post(route('technicians.salaries.store'), ['technician_id' => $this->staff->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
     $sheet = TechnicianSalarySheet::where('technician_id', $this->staff->id)->sole();
     foreach (AttendanceSummaryCards::fromSalarySheet($sheet) as $label => $value) {
@@ -62,7 +62,9 @@ test('attendance print cards include the payslip summary with weighted half days
     }
     TechnicianAttendance::where('status', 'Half Day')->update(['status' => 'Absent']);
     expect(AttendanceSummaryCards::fromSalarySheet($sheet)['Half days'])->toBe(1.0);
-    $this->get(route('technicians.salaries.slip', $sheet))->assertOk()->assertSeeText('Half days')->assertSeeText('Working days');
+    $this->get(route('technicians.salaries.slip', $sheet))->assertOk()
+        ->assertSeeText('Half days')->assertSeeText('Working days')
+        ->assertDontSeeText('Auto check-in')->assertDontSeeText('Auto checkout');
 });
 
 test('filtered export cards use only the requested staff dates and status', function () {

@@ -1083,7 +1083,7 @@ class TechnicianController extends Controller
     public function salaryShow(TechnicianSalarySheet $sheet, SalarySheetDetailService $details)
     {
         return view('technicians.salary-show', [
-            'sheet' => $sheet->load(['technician', 'additions', 'paymentDeductions']),
+            'sheet' => $sheet->load(['technician', 'additions', 'paymentDeductions', 'advancesUsed']),
             'attendanceRows' => collect($details->attendanceRows($sheet))->keyBy('date'),
             'unlistedRepairBills' => $details->unlistedRepairBills($sheet),
             'attendanceChanged' => $details->draftAttendanceChanged($sheet)

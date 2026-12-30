@@ -109,3 +109,34 @@ it('preserves deliberate manual amount overrides during draft attendance refresh
     $this->post(route('technicians.salaries.refresh-attendance', $this->sheet), ['reason' => 'Apply corrected opening rule'])->assertSessionHasNoErrors();
     expect((float) $this->record->fresh()->ot_amount)->toBe(350.0)->and((float) $this->record->fresh()->deduction_amount)->toBe(25.0);
 });
+
+it('shows payslip note directly under earnings instead of adjustment descriptions and lists advance payments on draft and details views', function () {
+    $advance = \App\Models\TechnicianAdvance::create([
+        'number' => 'ADV-2026-TEST', 'technician_id' => $this->staff->id,
+        'account_id' => Account::ensureSystemAccounts()['main']->id ?? Account::systemAccount('main')->id,
+        'payment_date' => '2026-10-12', 'amount' => 4500, 'payment_method' => 'Cash',
+        'deduct_month' => '2026-10-01', 'note' => 'Mid-month advance',
+        'status' => 'Pending Deduction', 'created_by' => auth()->id(),
+    ]);
+
+    $this->post(route('technicians.salaries.store'), [
+        'technician_id' => $this->staff->id, 'month' => '2026-10',
+        'manual_additions' => 5000, 'addition_name' => 'Annual Bonus', 'addition_reason' => 'Annual Bonus Payslip Note',
+    ])->assertSessionHasNoErrors();
+
+    $sheet = TechnicianSalarySheet::latest('id')->firstOrFail();
+
+    $this->get(route('technicians.salaries.slip', $sheet))->assertOk()
+        ->assertDontSeeText('Adjustment descriptions')
+        ->assertDontSeeText('Manual additions')
+        ->assertSeeText('Annual Bonus Payslip Note')
+        ->assertSeeText('Advance Payments Given')
+        ->assertSeeText($advance->number)
+        ->assertSeeText('Mid-month advance')
+        ->assertSeeText('4,500.00');
+
+    $this->get(route('technicians.salaries.show', $sheet))->assertOk()
+        ->assertSeeText('Advance Payments Given')
+        ->assertSeeText($advance->number)
+        ->assertSeeText('4,500.00');
+});

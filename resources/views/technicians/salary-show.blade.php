@@ -106,6 +106,7 @@
             @include('technicians.partials.salary-adjustment-lines')
         </section>
         @include('technicians.partials.salary-debt-summary')
+        @include('technicians.partials.salary-advance-details')
         @if(in_array($sheet->status, ['Draft', 'Finalized', 'Partially Paid'], true))
         <form id="salary-adjustments" method="POST" action="{{ route('technicians.salaries.adjustments', $sheet) }}" class="panel space-y-4 p-5">
             @csrf<x-submission-token />

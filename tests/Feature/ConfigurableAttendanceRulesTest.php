@@ -354,7 +354,8 @@ test('missing both punches marks working days absent, keeps Friday and paid leav
     $this->get(route('technicians.salaries.slip', $sheet))
         ->assertOk()
         ->assertSeeText('Holidays')
-        ->assertSeeText('Auto check-in')
+        ->assertDontSeeText('Auto check-in')
+        ->assertDontSeeText('Auto checkout')
         ->assertSeeText('Employee signature')
         ->assertSeeText('Confirmed: Payment received');
 });

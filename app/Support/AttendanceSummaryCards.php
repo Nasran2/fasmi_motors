@@ -22,8 +22,6 @@ final class AttendanceSummaryCards
             'Worked on leave' => (int) ($summary['worked_on_leave_days'] ?? 0),
             'Worked hours' => 0 + (float) ($summary['total_worked_hours'] ?? 0),
             'OT hours' => 0 + (float) ($summary['total_ot_hours'] ?? 0),
-            'Auto check-in' => (int) ($summary['auto_checkin_days'] ?? 0),
-            'Auto checkout' => (int) ($summary['auto_checkout_days'] ?? 0),
             'Paid leave' => 0 + (float) ($summary['approved_leave_days'] ?? 0),
         ];
     }
@@ -45,8 +43,6 @@ final class AttendanceSummaryCards
             'worked_on_leave_days' => $sheet->worked_on_leave_days,
             'total_worked_hours' => $sheet->total_worked_hours,
             'total_ot_hours' => $sheet->total_ot_hours,
-            'auto_checkin_days' => $sheet->auto_checkin_days ?? data_get($sheet->calculation_snapshot, 'attendance_summary.auto_checkin_days', collect(data_get($sheet->calculation_snapshot, 'attendance_records', []))->where('is_auto_checkin', true)->count()),
-            'auto_checkout_days' => $sheet->auto_checkout_days,
             'approved_leave_days' => data_get($sheet->calculation_snapshot, 'attendance_summary.approved_leave_days', $sheet->approved_leave_days ?? 0),
         ]);
     }

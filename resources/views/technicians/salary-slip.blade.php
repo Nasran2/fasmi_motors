@@ -214,15 +214,40 @@
         <p class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 no-print">This draft uses the previous daily earnings calculation. Open <a href="{{ route('technicians.salaries.show', $sheet) }}#refresh-salary-calculation" class="font-bold underline">salary details → Refresh salary calculation</a> to use full Basic Salary with separate unpaid leave / absence deductions.</p>
     @endif
     @php
-      $earningsList = array_filter([
+      $earningRows = [];
+      foreach ([
           $sheet->base_earnings_label => $sheet->base_earnings,
           'OT amount' => $sheet->ot_amount,
           'Other allowances' => $sheet->allowances,
-          'Manual additions' => $sheet->manual_additions,
-          'Worked-on-leave pay' => $sheet->worked_on_leave_pay,
-      ], fn ($amt) => (float) $amt > 0);
+      ] as $label => $amt) {
+          if ((float) $amt > 0) {
+              $earningRows[] = ['label' => $label, 'sub' => null, 'amount' => (float) $amt];
+          }
+      }
 
-      $deductionsList = array_filter([
+      $itemizedAdditions = 0.0;
+      foreach ($sheet->additions as $item) {
+          $amt = (float) $item->amount;
+          if ($amt <= 0) {
+              continue;
+          }
+          $itemizedAdditions += $amt;
+          $primary = filled($item->reason) ? $item->reason : ($item->addition_name ?: 'Manual additions');
+          $sub = filled($item->reason) && filled($item->addition_name) && $item->addition_name !== 'Manual addition' && $item->addition_name !== $item->reason
+              ? $item->addition_name
+              : null;
+          $earningRows[] = ['label' => $primary, 'sub' => $sub, 'amount' => $amt];
+      }
+      $remainingAdditions = round((float) $sheet->manual_additions - $itemizedAdditions, 2);
+      if ($remainingAdditions > 0) {
+          $earningRows[] = ['label' => 'Manual additions', 'sub' => null, 'amount' => $remainingAdditions];
+      }
+      if ((float) $sheet->worked_on_leave_pay > 0) {
+          $earningRows[] = ['label' => 'Worked-on-leave pay', 'sub' => null, 'amount' => (float) $sheet->worked_on_leave_pay];
+      }
+
+      $deductionRows = [];
+      foreach ([
           'Late deduction' => $sheet->late_deduction,
           'Early leave deduction' => $sheet->early_leave_deduction,
           'Unpaid leave / absence' => $sheet->no_pay_deduction,
@@ -231,9 +256,32 @@
           'Job / bike repair' => $sheet->total_job_deduction,
           'Employee EPF' => $sheet->epf_employee,
           'Other deduction' => $sheet->total_other_deduction,
-          'Manual deduction' => $sheet->manual_deductions,
-          'Old balance recovery' => $sheet->old_balance_deduction,
-      ], fn ($amt) => (float) $amt > 0);
+      ] as $label => $amt) {
+          if ((float) $amt > 0) {
+              $deductionRows[] = ['label' => $label, 'sub' => null, 'amount' => (float) $amt];
+          }
+      }
+
+      $itemizedDeductions = 0.0;
+      foreach ($sheet->paymentDeductions as $item) {
+          $amt = (float) $item->amount;
+          if ($amt <= 0) {
+              continue;
+          }
+          $itemizedDeductions += $amt;
+          $primary = filled($item->reason) ? $item->reason : ($item->deduction_name ?: 'Manual deduction');
+          $sub = filled($item->reason) && filled($item->deduction_name) && $item->deduction_name !== 'Manual deduction' && $item->deduction_name !== $item->reason
+              ? $item->deduction_name
+              : null;
+          $deductionRows[] = ['label' => $primary, 'sub' => $sub, 'amount' => $amt];
+      }
+      $remainingDeductions = round((float) $sheet->manual_deductions - $itemizedDeductions, 2);
+      if ($remainingDeductions > 0) {
+          $deductionRows[] = ['label' => 'Manual deduction', 'sub' => null, 'amount' => $remainingDeductions];
+      }
+      if ((float) $sheet->old_balance_deduction > 0) {
+          $deductionRows[] = ['label' => 'Old balance recovery', 'sub' => null, 'amount' => (float) $sheet->old_balance_deduction];
+      }
 
       $attendanceAdjustment = (float) data_get($sheet->calculation_snapshot, 'deductions.attendance_adjustment', 0);
     @endphp
@@ -249,8 +297,8 @@
       <section>
           <h2 class="border-b pb-2 font-black text-emerald-700 uppercase tracking-wider text-xs">Earnings</h2>
           <dl class="mt-3 space-y-2 text-sm">
-            @forelse($earningsList as $label => $amount)
-                <div class="flex justify-between"><dt class="text-slate-600">{{ $label }}</dt><dd class="font-medium">Rs. {{ number_format($amount, 2) }}</dd></div>
+            @forelse($earningRows as $row)
+                <div class="flex justify-between gap-2"><dt class="text-slate-600">{{ $row['label'] }}@if($row['sub'])<span class="block text-[11px] text-slate-400">{{ $row['sub'] }}</span>@endif</dt><dd class="font-medium">Rs. {{ number_format($row['amount'], 2) }}</dd></div>
             @empty
                 <div class="text-xs text-slate-400 italic">No earnings recorded</div>
             @endforelse
@@ -263,8 +311,8 @@
       <section>
           <h2 class="border-b pb-2 font-black text-red-700 uppercase tracking-wider text-xs">Deductions</h2>
           <dl class="mt-3 space-y-2 text-sm">
-            @forelse($deductionsList as $label => $amount)
-                <div class="flex justify-between"><dt class="text-slate-600">{{ $label }}</dt><dd class="font-medium">Rs. {{ number_format($amount, 2) }}</dd></div>
+            @forelse($deductionRows as $row)
+                <div class="flex justify-between gap-2"><dt class="text-slate-600">{{ $row['label'] }}@if($row['sub'])<span class="block text-[11px] text-slate-400">{{ $row['sub'] }}</span>@endif</dt><dd class="font-medium">Rs. {{ number_format($row['amount'], 2) }}</dd></div>
             @empty
                 @if($attendanceAdjustment == 0.0)
                     <div class="text-xs text-slate-400 italic">No deductions</div>
@@ -282,30 +330,10 @@
     </div>
 
     @if((float) $sheet->commission !== 0.0)<p class="mt-3 text-sm text-amber-800">Commission included in this earlier salary: Rs. {{ number_format($sheet->commission, 2) }}. This historical amount remains in its saved totals.</p>@endif
-    @include('technicians.partials.salary-adjustment-lines')
 
     @include('technicians.partials.salary-debt-summary')
     @include('technicians.partials.unlisted-repair-bills')
-    @if($sheet->advancesUsed->isNotEmpty() || $sheet->sourceDeductions->isNotEmpty())
-    <section class="salary-reference-grid mt-6 grid gap-6 md:grid-cols-2 text-sm bg-slate-50 p-4 rounded-2xl">
-        <div>
-            <h3 class="font-black uppercase text-[10px] text-slate-500 tracking-wider">Advance Details</h3>
-            @forelse($sheet->advancesUsed as $advance)
-                <p class="mt-2 flex justify-between"><span>{{ $advance->number }} <span class="text-slate-400">· {{ $advance->payment_date->format('d M') }}</span></span><strong class="text-slate-800">Rs. {{ number_format($advance->amount,2) }}</strong></p>
-            @empty
-                <p class="text-slate-400 mt-2 text-xs">None</p>
-            @endforelse
-        </div>
-        <div>
-            <h3 class="font-black uppercase text-[10px] text-slate-500 tracking-wider">Deduction References</h3>
-            @forelse($sheet->sourceDeductions as $deduction)
-                <p class="mt-2 flex justify-between"><span>{{ $deduction->deduction_name }} <span class="text-slate-400">· {{ $deduction->reference_no ?: $deduction->source_type }}</span></span><strong class="text-slate-800">Rs. {{ number_format($deduction->amount,2) }}</strong></p>
-            @empty
-                <p class="text-slate-400 mt-2 text-xs">See calculation snapshot for instalments.</p>
-            @endforelse
-        </div>
-    </section>
-    @endif
+    @include('technicians.partials.salary-advance-details', ['showDeductionRefs' => true])
 
     @php
         $bottomCards = [];
