@@ -40,7 +40,7 @@
     fixedDiscount: @js(old('fixed_discount', $job->fixed_discount ?? 0)),
     partsTotal: @js((float) $job->parts_total),
     mainAccountCharges: @js($mainAccountCharges).map((charge, index) => ({
-        ...charge, key: index, show_on_bill: Number(charge.show_on_bill ?? 1) === 1,
+        ...charge, key: index, source: charge.source ?? 'main', show_on_bill: Number(charge.show_on_bill ?? 1) === 1,
     })),
     nextChargeKey: @js(count($mainAccountCharges)),
     get mainAccountChargeTotal() {
@@ -71,7 +71,8 @@
         const chargesChanged = this.mainAccountCharges.length !== savedCharges.length || this.mainAccountCharges.some((charge, index) => {
             const savedCharge = savedCharges[index];
             return String(charge.name ?? '').trim() !== savedCharge.name || Number(charge.amount) !== Number(savedCharge.amount)
-                || charge.show_on_bill !== savedCharge.show_on_bill;
+                || charge.show_on_bill !== (Number(savedCharge.show_on_bill ?? 1) === 1)
+                || charge.source !== (savedCharge.source ?? 'main');
         });
         return chargesChanged || [this.serviceTotal, this.laborTotal, this.washingTotal, this.otherTotal, this.discountPercentage, this.fixedDiscount, this.taxTotal].some((value, index) => (Number(value) || 0) !== saved[index]);
     },

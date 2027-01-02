@@ -8,6 +8,7 @@ use App\Models\BikeIntake;
 use App\Models\Invoice;
 use App\Models\JobAdvance;
 use App\Models\JobCard;
+use App\Models\Payment;
 use App\Models\PaymentCorrection;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -16,6 +17,7 @@ use App\Models\Technician;
 use App\Services\AccountService;
 use App\Services\BikeRegistrationService;
 use App\Services\BillDetailsService;
+use App\Services\JobAdvanceService;
 use App\Services\JobCommissionService;
 use App\Services\JobPartService;
 use App\Services\OutgoingFundingService;
@@ -23,13 +25,14 @@ use App\Services\SettlementService;
 use App\Services\StaffBikeRepairService;
 use App\Services\WashingCommissionService;
 use App\Services\WorkshopService;
-use App\Support\JobPaymentSummary;
 use App\Support\CustomerBillSelection;
+use App\Support\JobPaymentSummary;
 use App\Support\PreviousCustomerBalance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class JobCardController extends Controller
@@ -97,7 +100,7 @@ class JobCardController extends Controller
             $job = JobCard::create($v + ['number' => 'JOB-'.$createdAt->format('ymd').'-'.Str::upper(Str::random(6)), 'created_at' => $createdAt, 'status' => $r->main_technician_id ? 'Assigned' : 'Received', 'created_by' => auth()->id(), 'internal_notes' => $r->internal_notes]);
             DB::table('job_card_status_logs')->insert(['job_card_id' => $job->id, 'new_status' => $job->status, 'changed_by' => auth()->id(), 'created_at' => now(), 'updated_at' => now()]);
 
-            app(\App\Services\JobAdvanceService::class)->attachIntake($job);
+            app(JobAdvanceService::class)->attachIntake($job);
 
             return $job;
         });
@@ -225,10 +228,11 @@ class JobCardController extends Controller
                     'other_income_name' => 'nullable|string|max:50',
                     'main_account_charges_present' => 'sometimes|accepted',
                     'main_account_charges' => 'sometimes|array|max:25',
-                    'main_account_charges.*' => 'required|array:name,amount,show_on_bill',
+                    'main_account_charges.*' => 'required|array:name,amount,show_on_bill,source',
                     'main_account_charges.*.name' => 'required|string|max:80',
                     'main_account_charges.*.amount' => 'required|numeric|decimal:0,2|min:0.01|max:999999999.99',
                     'main_account_charges.*.show_on_bill' => 'sometimes|required|boolean',
+                    'main_account_charges.*.source' => ['sometimes', 'required', Rule::in(array_keys(Payment::RECEIVING_ACCOUNTS))],
                 ] + WashingCommissionService::rules());
 
                 if (isset($v['main_account_charges_present']) || array_key_exists('main_account_charges', $v)) {
@@ -236,6 +240,7 @@ class JobCardController extends Controller
                         'name' => trim($charge['name']),
                         'amount' => round((float) $charge['amount'], 2),
                         'show_on_bill' => (bool) ($charge['show_on_bill'] ?? true),
+                        'source' => $charge['source'] ?? 'main',
                     ], $v['main_account_charges'] ?? []));
                 }
                 unset($v['main_account_charges_present']);

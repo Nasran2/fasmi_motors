@@ -1,0 +1,11 @@
+# Job income row sources
+
+The job card’s **Main Account income** section now displays **Name | Amount | Source** for every row. New rows and historical rows without a saved source use Main Account. Other choices are Spare Parts Cash, Spare Parts Opening Balance and Bank Account. The source is saved in the existing `main_account_charges` JSON; no migration is required.
+
+Automatic receipt allocation pays base Service first, followed by the named income rows in their saved order. Each collected portion follows that row’s source. Partial receipts consume each row once, and amounts use integer cents. “Show on bill” only controls the printed description; it does not affect income routing or commission eligibility.
+
+Cash routed to Spare Parts Opening Balance stays outside the cashier drawer. Spare Parts Cash enters the drawer; Bank-directed amounts enter Bank. Collections split these portions without counting the receipt or its service components twice. Non-cash payments keep the existing full Bank receipt and Main-share conversion rules. A forwarded cheque settles its supplier directly without posting a physical Bank receipt.
+
+A payment’s explicit **Receiving Account** continues to override automatic allocation for that whole payment. Locked jobs display saved sources; use the existing Request Changes / Edit Job workflow to edit them. Changing a source on an editable billed job reconciles its existing receipts. Deleting an earlier receipt rebuilds the remaining allocations, including the opening/cashier distinction.
+
+Verification: nine new feature cases passed (116 assertions), covering defaults, all source choices, partial and one-cent receipts, source-only edits, explicit receiving-account overrides, non-cash payments, forwarded cheques and deletion. Desktop and mobile browser fixtures verified independent selections, new-row defaults, submitted values, unsaved-change detection and locked fields. Production assets, Blade compilation, PHP formatting and diff checks passed. A broader 110-case run passed 105; all five failures were reproduced with the original application files. The three changed PHP classes retain the same 16 pre-existing PHPStan findings, with no additional findings. No live/demo records were changed.

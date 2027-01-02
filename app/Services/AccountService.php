@@ -13,6 +13,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -81,6 +82,7 @@ class AccountService
             if ($reference instanceof Payment && in_array($transactionType, ['income', 'transfer_out'], true)) {
                 $existing = AccountTransaction::where('account_id', $accountId)->where('account_type', $accountType)
                     ->where('reference_type', $reference->getMorphClass())->where('reference_id', $reference->id)
+                    ->where('funding_source', $fundingSource)
                     ->where('transaction_type', $transactionType)->where('status', 'active')->first();
                 if ($existing) {
                     return $existing;
@@ -251,6 +253,10 @@ class AccountService
 
             return ['spare_parts' => -$main, 'washing' => 0, 'main' => $main];
         }
+        if (! $postBank) {
+            $allocation['spare_parts'] += $allocation['bank'] ?? 0;
+        }
+        unset($allocation['bank']); // Physical Bank receipts are reconciled by settlement.
 
         return $allocation;
     }
@@ -321,12 +327,19 @@ class AccountService
             }
             $this->recordTransaction('bank', 'income', $amount / 100, "Bank receipt for {$invoice->number}", $payment, $payment->method, null, null, $effectiveDate);
         } else {
-            foreach ($allocation as $type => $cents) {
+            $funding = $this->postedFundingAllocation($this->paymentFundingAllocation($invoice, $payment, $settledAt), $payment, $postBank);
+            foreach ($funding as $source => $cents) {
+                $type = app(OutgoingFundingService::class)->type($source);
+                if ($type === 'bank' && $postBank && $payment->method !== 'Cash') {
+                    continue; // The full non-cash receipt is posted to Bank below.
+                }
                 if ($cents > 0) {
                     $category = $invoice->isOpeningDue() ? 'opening_due' : match ($type) {
                         'main' => 'service', 'washing' => 'washing', default => 'parts'
                     };
-                    $this->recordTransaction($type, 'income', $cents / 100, "Receipt for {$invoice->number}", $payment, $payment->method, null, null, $effectiveDate, $category);
+                    $this->recordTransaction($type, 'income', $cents / 100, "Receipt for {$invoice->number}", $payment, $payment->method, null, null, $effectiveDate,
+                        $source === 'spare_parts' ? 'customer_receipt' : $category,
+                        fundingSource: $source === 'spare_parts' ? 'spare_parts' : null);
                 }
             }
             if ($postBank && $payment->method !== 'Cash') {
@@ -352,7 +365,7 @@ class AccountService
             return [];
         }
 
-        $allocations = $this->allocateReceipts($invoice, $payments);
+        $allocations = $this->receiptFundingAllocations($invoice, $payments);
         $affectedAccountIds = [];
         $needsFallbackReallocate = false;
 
@@ -366,20 +379,8 @@ class AccountService
                 continue;
             }
 
-            $rawAllocation = array_map(
-                fn ($cents) => $cents / 100,
-                $this->componentAccounts(
-                    $invoice,
-                    $allocations[$payment->id],
-                    (bool) $payment->washing_to_main,
-                    (bool) $payment->opening_due_to_spare_parts,
-                )
-            );
             $postBank = ! $payment->cheque_id || ! $payment->cheque?->forwarded_supplier_id;
-            $convertedBank = $this->usesBankPoolConversion($payment, $postBank);
-            $expected = $convertedBank
-                ? ['spare_parts' => -$rawAllocation['main'], 'washing' => 0.0, 'main' => $rawAllocation['main']]
-                : $rawAllocation;
+            $expected = $this->postedFundingAllocation($allocations[$payment->id], $payment, $postBank);
 
             $existingEntries = AccountTransaction::where('reference_type', $payment->getMorphClass())
                 ->where('reference_id', $payment->id)
@@ -392,10 +393,14 @@ class AccountService
 
             $matches = ! $hasAdjustments && $existingEntries->isNotEmpty();
             if ($matches) {
-                foreach ($expected as $type => $expAmount) {
+                foreach ($expected as $source => $expCents) {
+                    $type = app(OutgoingFundingService::class)->type($source);
                     $typeEntries = $existingEntries->where('status', 'active')->where('account_type', $type);
+                    if ($type === 'spare_parts') {
+                        $typeEntries = $typeEntries->filter(fn ($entry) => ($entry->funding_source === 'spare_parts') === ($source === 'spare_parts'));
+                    }
                     $actual = round((float) $typeEntries->sum('credit') - (float) $typeEntries->sum('debit'), 2);
-                    if (round($expAmount - $actual, 2) != 0.0) {
+                    if (round($expCents / 100 - $actual, 2) != 0.0) {
                         $matches = false;
                         break;
                     }
@@ -410,7 +415,7 @@ class AccountService
             $existingIds = $existingEntries->pluck('id')->all();
             if ($existingIds) {
                 $affectedAccountIds = array_merge($affectedAccountIds, $existingEntries->pluck('account_id')->all());
-                if (\Illuminate\Support\Facades\Schema::hasTable('audit_logs')) {
+                if (Schema::hasTable('audit_logs')) {
                     AuditLog::where('auditable_type', (new AccountTransaction)->getMorphClass())
                         ->whereIn('auditable_id', $existingIds)
                         ->delete();
@@ -446,35 +451,41 @@ class AccountService
             ->whereIn('reference_id', array_unique([...$payments->modelKeys(), ...$advanceReceiptIds->values(), ...$groupReceiptIds->values()]))
             ->where('transaction_type', 'income')
             ->selectRaw('reference_id, MIN(transaction_date) as receipt_date')->groupBy('reference_id')->pluck('receipt_date', 'reference_id');
-        $allocations = $this->allocateReceipts($invoice, $payments);
+        $allocations = $this->receiptFundingAllocations($invoice, $payments);
         foreach ($payments as $payment) {
             $groupIdDate = $payment->receipt_group_id ? Payment::where('receipt_group_id', $payment->receipt_group_id)->pluck('id')->map(fn ($id) => $receiptDates[$id] ?? null)->filter()->first() : null;
             $effectiveDate = $receiptDates[$payment->id] ?? $receiptDates[$advanceReceiptIds[$payment->job_advance_id] ?? 0] ?? $groupIdDate ?? null;
             if ($effectiveDate === null || ($payment->receiving_account && ! $payment->cheque?->forwarded_supplier_id)) {
                 continue;
             }
-            $rawAllocation = array_map(fn ($cents) => $cents / 100,
-                $this->componentAccounts($invoice, $allocations[$payment->id], (bool) $payment->washing_to_main, (bool) $payment->opening_due_to_spare_parts));
             $postBank = ! $payment->cheque_id || ! $payment->cheque?->forwarded_supplier_id;
             $convertedBank = $this->usesBankPoolConversion($payment, $postBank);
-            $allocation = $convertedBank
-                ? ['spare_parts' => -$rawAllocation['main'], 'washing' => 0.0, 'main' => $rawAllocation['main']]
-                : $rawAllocation;
+            $allocation = $this->postedFundingAllocation($allocations[$payment->id], $payment, $postBank);
             if ($fromDate && Carbon::parse($effectiveDate)->lt($fromDate)) {
                 continue;
             }
-            foreach ($allocation as $type => $expected) {
+            foreach ($allocation as $source => $expectedCents) {
+                if ($source === 'bank' && $payment->method !== 'Cash') {
+                    continue; // Settlement owns the physical non-cash receipt, including shared advances.
+                }
+                $type = app(OutgoingFundingService::class)->type($source);
                 $entries = AccountTransaction::posted()->where('reference_type', $payment->getMorphClass())->where('reference_id', $payment->id)->where('account_type', $type);
+                if ($type === 'spare_parts') {
+                    $source === 'spare_parts'
+                        ? $entries->where('funding_source', 'spare_parts')
+                        : $entries->where(fn ($query) => $query->whereNull('funding_source')->orWhere('funding_source', '!=', 'spare_parts'));
+                }
                 $actual = (float) (clone $entries)->sum('credit') - (float) (clone $entries)->sum('debit');
-                $difference = round($expected - $actual, 2);
+                $difference = round($expectedCents / 100 - $actual, 2);
                 if ($difference != 0) {
                     $adjType = $difference > 0 ? 'adjustment_increase' : 'adjustment_decrease';
                     if ($convertedBank && $type === 'main') {
                         $this->recordTransaction($type, $adjType, abs($difference), "Invoice allocation correction {$invoice->number}", $payment, $payment->method, "Adjusted {$payment->method} Main share from Spare Parts cashier", null, $correctionDate ?? $effectiveDate, 'invoice_revision', convertedFromMethod: $payment->method);
-                    } elseif ($convertedBank && $type === 'spare_parts') {
+                    } elseif ($convertedBank && $source === 'spare_parts_cashier') {
                         $this->recordTransaction($type, $adjType, abs($difference), "Invoice allocation correction {$invoice->number}", $payment, $payment->method, "Adjusted Spare Parts cashier deduction for {$payment->method} Main share", null, $correctionDate ?? $effectiveDate, 'invoice_revision', fundingSource: 'spare_parts_cashier', convertedFromMethod: $payment->method);
                     } else {
-                        $this->recordTransaction($type, $adjType, abs($difference), "Invoice allocation correction {$invoice->number}", $payment, $payment->method, null, null, $correctionDate ?? $effectiveDate, 'invoice_revision');
+                        $this->recordTransaction($type, $adjType, abs($difference), "Invoice allocation correction {$invoice->number}", $payment, $payment->method, null, null, $correctionDate ?? $effectiveDate, 'invoice_revision',
+                            fundingSource: $source === 'spare_parts' ? 'spare_parts' : null);
                     }
                 }
             }
@@ -534,13 +545,84 @@ class AccountService
 
     private function componentAccounts(Invoice $invoice, array $parts, bool $washingToMain = false, bool $openingDueToSpareParts = false): array
     {
+        return $this->fundingAccounts($this->componentFunding($invoice, $parts, $washingToMain, $openingDueToSpareParts));
+    }
+
+    /** Map each collected service interval to the named rows it actually pays. */
+    private function componentFunding(Invoice $invoice, array $parts, bool $washingToMain = false, bool $openingDueToSpareParts = false, int $serviceOffset = 0): array
+    {
         // Keep historical opening-due receipts in Main. Each new receipt saves
         // its Spare Parts routing so later invoice recalculation preserves it.
         $openingInMain = $invoice->isOpeningDue() && ! $openingDueToSpareParts;
 
-        return ['spare_parts' => $parts['spare_parts'] + ($openingInMain ? 0 : $parts['other']),
+        $funding = ['spare_parts_cashier' => $parts['spare_parts'] + ($openingInMain ? 0 : $parts['other']),
             'washing' => $washingToMain ? 0 : $parts['washing'],
-            'main' => $parts['service'] + $parts['labor'] + ($washingToMain ? $parts['washing'] : 0) + ($openingInMain ? $parts['other'] : 0)];
+            'main' => $parts['service'] + $parts['labor'] + ($washingToMain ? $parts['washing'] : 0) + ($openingInMain ? $parts['other'] : 0),
+            'spare_parts' => 0, 'bank' => 0];
+        $charges = $invoice->jobCard?->getAttribute('main_account_charges') ?? [];
+        $namedTotal = array_sum(array_map(fn ($row) => max(0, (int) round((float) $row['amount'] * 100)), $charges));
+        $cursor = max(0, (int) round((float) $invoice->service_amount * 100) - $namedTotal);
+        foreach ($charges as $charge) {
+            $end = min((int) round((float) $invoice->service_amount * 100), $cursor + max(0, (int) round((float) $charge['amount'] * 100)));
+            $collected = max(0, min($end, $serviceOffset + $parts['service']) - max($cursor, $serviceOffset));
+            $source = $charge['source'] ?? 'main';
+            if (isset(Payment::RECEIVING_ACCOUNTS[$source]) && $source !== 'main') {
+                $funding['main'] -= $collected;
+                $funding[$source] += $collected;
+            }
+            $cursor = $end;
+        }
+
+        return $funding;
+    }
+
+    private function fundingAccounts(array $funding): array
+    {
+        $accounts = ['spare_parts' => $funding['spare_parts_cashier'] + $funding['spare_parts'],
+            'washing' => $funding['washing'], 'main' => $funding['main']];
+        if ($funding['bank'] !== 0) {
+            $accounts['bank'] = $funding['bank'];
+        }
+
+        return $accounts;
+    }
+
+    private function receiptFundingAllocations(Invoice $invoice, Collection $payments): array
+    {
+        $components = $this->allocateReceipts($invoice, $payments);
+        $byId = $payments->keyBy('id');
+        $offset = 0;
+        $result = [];
+        foreach ($components as $id => $parts) {
+            $payment = $byId[$id];
+            $result[$id] = $this->componentFunding($invoice, $parts, (bool) $payment->washing_to_main, (bool) $payment->opening_due_to_spare_parts, $offset);
+            $offset += $parts['service'];
+        }
+
+        return $result;
+    }
+
+    public function paymentFundingAllocation(Invoice $invoice, Payment $payment, CarbonInterface|string|null $settledAt = null): array
+    {
+        return $this->receiptFundingAllocations($invoice, $this->orderedReceipts($invoice, $payment, $settledAt))[$payment->id]
+            ?? $this->componentFunding($invoice, $this->receiptComponentAllocation($invoice, (int) round((float) $payment->amount * 100)), (bool) $payment->washing_to_main, (bool) $payment->opening_due_to_spare_parts);
+    }
+
+    /** Include physical Bank receipts while retaining the established non-cash conversion. */
+    private function postedFundingAllocation(array $funding, Payment $payment, bool $postBank): array
+    {
+        if ($this->usesBankPoolConversion($payment, $postBank)) {
+            $funding = ['spare_parts_cashier' => -$funding['main'], 'washing' => 0, 'main' => $funding['main'], 'spare_parts' => 0, 'bank' => 0];
+        }
+        if ($postBank && $payment->method !== 'Cash') {
+            $funding['bank'] = (int) round((float) $payment->amount * 100);
+        } elseif (! $postBank) {
+            // A forwarded cheque settles the supplier directly; it never reaches our Bank.
+            $funding['spare_parts_cashier'] += $funding['bank'];
+            $funding['bank'] = 0;
+        }
+
+        return $funding;
     }
 
     public function orderedReceipts(Invoice $invoice, ?Payment $current = null, CarbonInterface|string|null $settledAt = null)
@@ -604,8 +686,6 @@ class AccountService
 
     public function paymentReceiptAllocation(Invoice $invoice, Payment $payment, CarbonInterface|string|null $settledAt = null): array
     {
-        $parts = $this->paymentComponentAllocation($invoice, $payment, $settledAt);
-
-        return $this->componentAccounts($invoice, $parts, (bool) $payment->washing_to_main, (bool) $payment->opening_due_to_spare_parts);
+        return $this->fundingAccounts($this->paymentFundingAllocation($invoice, $payment, $settledAt));
     }
 }

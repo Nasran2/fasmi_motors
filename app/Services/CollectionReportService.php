@@ -30,7 +30,9 @@ class CollectionReportService
                 ? 'receipt-group|'.$reference->receipt_group_id
                 : ($row->reference_id ? $row->reference_type.'|'.$row->reference_id : 'entry-'.$row->id);
 
-            return ($row->account_id === $bankId ? 'bank|' : 'cash|').$key;
+            $outsideDrawer = in_array($row->funding_source, ['main', 'spare_parts'], true);
+
+            return ($row->account_id === $bankId ? 'bank|' : ($outsideDrawer ? 'outside|' : 'cash|')).$key;
         });
         $receiptGroupIds = $entries->map(fn ($row) => $row->reference instanceof Payment ? $row->reference->receipt_group_id : null)->filter()->unique();
         $receiptMembers = Payment::whereIn('receipt_group_id', $receiptGroupIds)->where('status', 'Completed')->whereHas('invoice')
@@ -39,7 +41,8 @@ class CollectionReportService
         $end = Carbon::parse($to)->endOfDay();
         $rows = collect();
         foreach ($groups as $group) {
-            $income = $group->first(fn ($row) => in_array($row->transaction_type, ['income', 'payment_received', 'payment'], true));
+            $income = $group->first(fn ($row) => in_array($row->transaction_type, ['income', 'payment_received', 'payment'], true))
+                ?? $group->first(fn ($row) => $row->reference instanceof Payment && $row->category === 'invoice_revision' && $row->credit > 0);
             if (! $income || $income->transaction_date->lt($start) || $income->transaction_date->gt($end)) {
                 continue;
             }
@@ -59,7 +62,18 @@ class CollectionReportService
                 if (! $member->invoice) {
                     continue;
                 }
-                foreach (app(AccountService::class)->paymentComponentAllocation($member->invoice, $member) as $type => $cents) {
+                $accounts = app(AccountService::class);
+                $memberComponents = $accounts->paymentComponentAllocation($member->invoice, $member);
+                if ($member->method === 'Cash' && ! $member->receiving_account) {
+                    $funding = $accounts->paymentFundingAllocation($member->invoice, $member);
+                    if ($income->account_id === $bankId || $income->funding_source === 'spare_parts') {
+                        $memberComponents = array_fill_keys(array_keys($memberComponents), 0);
+                        $memberComponents['service'] = $funding[$income->account_id === $bankId ? 'bank' : 'spare_parts'];
+                    } else {
+                        $memberComponents['service'] -= $funding['bank'] + $funding['spare_parts'];
+                    }
+                }
+                foreach ($memberComponents as $type => $cents) {
                     $components[$type] += $cents;
                 }
             }
@@ -85,8 +99,7 @@ class CollectionReportService
                 'description' => $income->description, 'method' => $income->payment_method ?: 'Cash',
                 'source_transaction_ids' => $group->pluck('id')->all(),
                 'channel' => $income->account_id === $bankId ? 'bank' : 'cash', 'amount' => $amount,
-                'in_drawer' => $income->account_id !== $bankId && ! (in_array($income->category, ['customer_receipt', 'extra_income'], true)
-                    && in_array($income->funding_source, ['main', 'spare_parts'], true)),
+                'in_drawer' => $income->account_id !== $bankId && ! in_array($income->funding_source, ['main', 'spare_parts'], true),
                 'components' => array_map(fn ($cents) => $cents / 100, $components),
             ]);
         }

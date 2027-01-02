@@ -2,7 +2,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
             <h3 id="job-main-account-heading" class="text-sm font-bold text-slate-900">Main Account income</h3>
-            <p class="mt-1 text-xs text-slate-600">With automatic payment allocation, payments for these items are credited to Main Account as income.</p>
+            <p class="mt-1 text-xs text-slate-600">Main Account is the default source. Choose where each row’s income is received. These choices apply with automatic payment allocation.</p>
             <p class="mt-1 text-xs text-slate-600">
                 @if($isLocked)
                     Use “Request Changes / Edit Job” to add or edit charges.
@@ -12,7 +12,7 @@
             </p>
         </div>
         @unless($isLocked)
-            <button type="button" class="btn-secondary shrink-0" @click="mainAccountCharges.push({ key: nextChargeKey++, name: '', amount: '', show_on_bill: true }); $nextTick(() => $el.closest('section').querySelectorAll('[data-charge-name]')[mainAccountCharges.length - 1]?.focus())" :disabled="mainAccountCharges.length >= 25">+ Add income</button>
+            <button type="button" class="btn-secondary shrink-0" @click="mainAccountCharges.push({ key: nextChargeKey++, name: '', amount: '', source: 'main', show_on_bill: true }); $nextTick(() => $el.closest('section').querySelectorAll('[data-charge-name]')[mainAccountCharges.length - 1]?.focus())" :disabled="mainAccountCharges.length >= 25">+ Add income</button>
         @endunless
     </div>
 
@@ -27,7 +27,7 @@
     @endforeach
 
     <template x-for="(charge, index) in mainAccountCharges" :key="charge.key">
-        <div class="grid items-end gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div class="grid items-end gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,2fr)]">
             <label>
                 <span class="label">Name</span>
                 <input type="text" class="field" data-charge-name :name="`main_account_charges[${index}][name]`" x-model="charge.name" maxlength="80" required @disabled($isLocked)>
@@ -36,7 +36,15 @@
                 <span class="label">Amount (LKR)</span>
                 <input type="number" class="field" :name="`main_account_charges[${index}][amount]`" x-model.number="charge.amount" min="0.01" max="999999999.99" step="0.01" required @disabled($isLocked)>
             </label>
-            <div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
+            <label>
+                <span class="label">Source</span>
+                <select class="field" :name="`main_account_charges[${index}][source]`" x-model="charge.source" required @disabled($isLocked)>
+                    @foreach(\App\Models\Payment::RECEIVING_ACCOUNTS as $value => $label)
+                        <option value="{{ $value }}">{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-3">
                 <label class="flex min-h-10 items-center gap-2 text-sm font-semibold text-slate-700">
                     @unless($isLocked)
                         <input type="hidden" :name="`main_account_charges[${index}][show_on_bill]`" value="0">
