@@ -773,7 +773,6 @@
             || document.getElementById('payment-form').dataset.paymentAction === 'pay';
         amountInput.required = requireAmount;
         amountInput.min = requireAmount ? '0.01' : '0';
-        document.getElementById('salary-payment-funding').disabled = !isPay;
         document.getElementById('payment-account').required = isPay;
         document.getElementById('payment-method-modal').required = isPay;
         document.getElementById('salary-payment-date').required = isPay;
@@ -831,7 +830,8 @@
           
           <p class="text-sm">Balance after this payment: <strong id="payment-balance-after"></strong></p>
           <fieldset id="salary-payment-funding">
-              <x-outgoing-funding default="main" account-id="payment-account" date-name="payment_date"/>
+              <x-outgoing-funding default="main" account-id="payment-account" date-name="payment_date" data-optional-when-zero="1"/>
+              <p class="mt-2 text-xs text-slate-600">Main Account is selected by default. Choose another source or split across accounts as needed. Finalizing without a payment does not deduct any funds.</p>
           </fieldset>
 
           <div class="grid grid-cols-2 gap-4">

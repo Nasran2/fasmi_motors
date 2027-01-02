@@ -9,11 +9,14 @@ function refreshFunding(panel, force = false) {
     }
     const fields = name => form.elements.namedItem(name);
     const total = cents((Number(fields(panel.dataset.amountName)?.value) || 0) * (panel.dataset.quantityName ? (Number(fields(panel.dataset.quantityName)?.value) || 0) : 1));
+    const required = panel.dataset.optionalWhenZero !== '1' || total > 0;
     const rows = [...panel.querySelectorAll('[data-funding-row]')];
     const method = fields('payment_method')?.value || 'Cash';
     for (const [index, row] of rows.entries()) {
         const source = row.querySelector('[data-funding-source]');
         const amount = row.querySelector('[data-funding-amount]');
+        source.required = amount.required = required;
+        amount.disabled = !required;
         source.disabled = ['loading', 'error'].includes(panel.dataset.fundingDateState);
         source.name = `funding[${index}][source]`;
         amount.name = `funding[${index}][amount]`;
@@ -35,8 +38,10 @@ function refreshFunding(panel, force = false) {
         destination.setCustomValidity(samePool ? 'Choose a different destination pool. Transfers between an account and its cashier are allowed.' : '');
     }
     const label = panel.querySelector('[data-funding-total]');
-    label.textContent = `Allocated: Rs. ${money(allocated)} / Total: Rs. ${money(total)}${allocated !== total ? ' — amounts must match' : ''}`;
-    label.classList.toggle('text-red-600', allocated !== total);
+    label.textContent = required
+        ? `Allocated: Rs. ${money(allocated)} / Total: Rs. ${money(total)}${allocated !== total ? ' — amounts must match' : ''}`
+        : 'No payment — no funds will be deducted.';
+    label.classList.toggle('text-red-600', required && allocated !== total);
     const breakdown = panel.querySelector('[data-main-breakdown]');
     if (breakdown) {
         const pill = (text, cls) => {
@@ -53,7 +58,7 @@ function refreshFunding(panel, force = false) {
         };
         const mainOption = rows[0]?.querySelector('[data-funding-source] option[value="main"]');
         const mainRows = rows.filter(row => ['main', 'main_cashier'].includes(row.querySelector('[data-funding-source]').value));
-        const mainAmount = mainRows.reduce((sum, row) => sum + cents(row.querySelector('[data-funding-amount]').value), 0);
+        const mainAmount = required ? mainRows.reduce((sum, row) => sum + cents(row.querySelector('[data-funding-amount]').value), 0) : 0;
         if (mainRows.length > 0 && mainOption) {
             const openingCap = Math.max(0, cents(mainOption.dataset.openingBalance));
             const cashierCap = Math.max(0, cents(mainOption.dataset.cashierBalance));
@@ -195,6 +200,7 @@ function initializeFunding(root = document) {
         form?.addEventListener('focusin', () => { updateFundingDate(); refreshFunding(panel); });
         form?.addEventListener('submit', event => {
             if (panel.closest('fieldset:disabled')) return;
+            if (panel.dataset.optionalWhenZero === '1' && cents(form.elements.namedItem(panel.dataset.amountName)?.value) === 0) return;
             if (dateAware && (panel.dataset.fundingDateState !== 'ready' || loadedDate !== dateValue())) {
                 event.preventDefault();
                 updateFundingDate(true);
